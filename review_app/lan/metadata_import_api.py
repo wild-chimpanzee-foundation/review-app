@@ -9,6 +9,7 @@ from pyproj.exceptions import CRSError
 from review_app.backend.errors import DataImportError
 from review_app.backend.provider.import_service.csv_reader import read_upload_csv
 from review_app.lan.access import AccessPolicy
+from review_app.lan.binary_responses import ATTACHMENT_HEADER, binary_response
 
 MAX_METADATA_CSV_BYTES = 100 * 1024 * 1024
 
@@ -17,7 +18,15 @@ def build_metadata_import_router(get_provider, *, shared: bool) -> APIRouter:
     router = APIRouter(prefix="/api/metadata-import", tags=["metadata-import"])
     access = AccessPolicy(shared)
 
-    @router.get("/template")
+    @router.get(
+        "/template",
+        response_class=Response,
+        responses={
+            200: binary_response(
+                "text/csv", "Video metadata CSV template", headers=ATTACHMENT_HEADER
+            )
+        },
+    )
     def export_template():
         return Response(
             "path,created_at,latitude,longitude\n"

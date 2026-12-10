@@ -19,6 +19,7 @@ from review_app.backend.path_matching import normalize_path_str
 from review_app.backend.provider.local_data_provider import LocalDataProvider
 from review_app.lan.access import AccessPolicy
 from review_app.lan.accounts import register_account, username_for_identity
+from review_app.lan.binary_responses import ATTACHMENT_HEADER, binary_response
 from review_app.lan.json_values import json_value
 from review_app.lan.thumbnails import deployment_thumbnail_url, video_thumbnail
 
@@ -104,7 +105,11 @@ def build_overview_router(
                 for identity in identities
             ]
 
-    @router.get("/{project_id}/export")
+    @router.get(
+        "/{project_id}/export",
+        response_class=Response,
+        responses={200: binary_response("text/csv", "CSV export", headers=ATTACHMENT_HEADER)},
+    )
     def export_results(project_id: str, format: str, request: Request):
         provider = get_provider()
         name = authorized_project_name(provider, project_id, request, admin=True)
@@ -352,7 +357,17 @@ def build_overview_router(
                 )
         return {"outcomes": outcomes}
 
-    @router.post("/{project_id}/assignments/packages")
+    @router.post(
+        "/{project_id}/assignments/packages",
+        response_class=Response,
+        responses={
+            200: binary_response(
+                "application/zip",
+                "ZIP archive containing the selected assignment packages",
+                headers=ATTACHMENT_HEADER,
+            )
+        },
+    )
     def download_assignment_packages(
         project_id: str, payload: AssignmentPackages, request: Request
     ):
@@ -427,7 +442,15 @@ def build_overview_router(
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
 
-    @router.get("/{project_id}/assignments/{assignment_id}/package")
+    @router.get(
+        "/{project_id}/assignments/{assignment_id}/package",
+        response_class=Response,
+        responses={
+            200: binary_response(
+                "application/zip", "Frozen assignment package ZIP", headers=ATTACHMENT_HEADER
+            )
+        },
+    )
     def download_assignment_package(project_id: str, assignment_id: str, request: Request):
         provider = get_provider()
         authorized_project_name(provider, project_id, request, admin=True)
@@ -471,7 +494,15 @@ def build_overview_router(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @router.post("/{project_id}/distance-export")
+    @router.post(
+        "/{project_id}/distance-export",
+        response_class=Response,
+        responses={
+            200: binary_response(
+                "text/tab-separated-values", "Distance measurements TSV", headers=ATTACHMENT_HEADER
+            )
+        },
+    )
     def download_distance_export(
         project_id: str, selection: DistanceExportSelection, request: Request
     ):
@@ -490,7 +521,17 @@ def build_overview_router(
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
-    @router.get("/{project_id}/deployment-thumbnail")
+    @router.get(
+        "/{project_id}/deployment-thumbnail",
+        response_class=Response,
+        responses={
+            200: binary_response(
+                "image/jpeg",
+                "Cached deployment thumbnail image",
+                headers={"Cache-Control": "Private cache lifetime for this thumbnail."},
+            )
+        },
+    )
     def deployment_thumbnail(project_id: str, deployment_id: str, request: Request):
         provider = get_provider()
         authorized_project_name(provider, project_id, request)
@@ -505,7 +546,15 @@ def build_overview_router(
             raise HTTPException(404, "Preview unavailable")
         return video_thumbnail(path, provider.db_dir / "distance-thumbnails")
 
-    @router.get("/{project_id}/assignment-return")
+    @router.get(
+        "/{project_id}/assignment-return",
+        response_class=Response,
+        responses={
+            200: binary_response(
+                "application/zip", "Working assignment return ZIP", headers=ATTACHMENT_HEADER
+            )
+        },
+    )
     def assignment_return(project_id: str, request: Request):
         provider = get_provider()
         authorized_project_name(provider, project_id, request)

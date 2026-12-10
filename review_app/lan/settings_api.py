@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -21,6 +21,7 @@ from review_app.backend.utils import DEFAULT_REVIEW_THRESHOLD
 from review_app.lan.access import AccessPolicy
 from review_app.lan.accounts import username_for_identity
 from review_app.lan.backup_api import build_backup_router
+from review_app.lan.binary_responses import ATTACHMENT_HEADER, binary_response
 
 
 class ProjectName(BaseModel):
@@ -423,7 +424,15 @@ def build_settings_router(
         provider.delete_distance_ai_annotations(project_id)
         return {"ok": True}
 
-    @router.post("/backup")
+    @router.post(
+        "/backup",
+        response_class=Response,
+        responses={
+            200: binary_response(
+                "application/octet-stream", "SQLite database backup", headers=ATTACHMENT_HEADER
+            )
+        },
+    )
     def backup(request: Request):
         access.require_admin(request)
         provider = get_provider()
@@ -495,7 +504,13 @@ def build_settings_router(
             raise HTTPException(500, f"Database reset failed: {exc}") from exc
         return {"ok": True, "signed_out": True}
 
-    @router.get("/log")
+    @router.get(
+        "/log",
+        response_class=Response,
+        responses={
+            200: binary_response("text/plain", "Application log file", headers=ATTACHMENT_HEADER)
+        },
+    )
     def download_log(request: Request):
         access.require_admin(request)
         path = get_provider().db_dir / "app.log"

@@ -14,6 +14,7 @@ from review_app.backend.errors import DataImportError
 from review_app.backend.provider.import_service.csv_reader import read_upload_csv
 from review_app.backend.provider.local_data_provider import LocalDataProvider
 from review_app.lan.access import AccessPolicy
+from review_app.lan.binary_responses import ATTACHMENT_HEADER, binary_response
 from review_app.lan.json_values import json_value
 
 MAX_MODEL_CSV_BYTES = 100 * 1024 * 1024
@@ -101,7 +102,15 @@ def build_model_import_router(
         )
         return normalized, stats
 
-    @router.get("/template")
+    @router.get(
+        "/template",
+        response_class=Response,
+        responses={
+            200: binary_response(
+                "text/csv", "Model annotation CSV template", headers=ATTACHMENT_HEADER
+            )
+        },
+    )
     def model_import_template(project_id: str, request: Request):
         provider = get_provider()
         authorize_import(provider, request, project_id)

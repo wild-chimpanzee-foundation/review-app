@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
@@ -17,6 +17,7 @@ from review_app.backend.path_matching import normalize_path_str
 from review_app.backend.provider.assignment_service import safe_species_export_folder
 from review_app.backend.provider.local_data_provider import LocalDataProvider
 from review_app.lan.access import AccessPolicy
+from review_app.lan.binary_responses import ATTACHMENT_HEADER, binary_response
 
 
 class SpeciesVideoExportRequest(BaseModel):
@@ -52,7 +53,21 @@ def build_species_video_export_router(
             ]
         }
 
-    @router.post("/{project_id}/species-video-export")
+    @router.post(
+        "/{project_id}/species-video-export",
+        response_class=Response,
+        responses={
+            200: binary_response(
+                "application/zip",
+                "Species footage ZIP archive",
+                headers=ATTACHMENT_HEADER
+                | {
+                    "X-Copied-Count": "Number of footage files included in the archive.",
+                    "X-Missing-Count": "Number of matching footage files unavailable.",
+                },
+            )
+        },
+    )
     def export(
         project_id: str, body: SpeciesVideoExportRequest, request: Request, lang: str = "en"
     ):
