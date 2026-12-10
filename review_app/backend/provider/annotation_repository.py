@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import uuid
@@ -45,6 +46,9 @@ class AnnotationMixin(ProviderBase):
         obj_detection_threshold: float = DEFAULT_REVIEW_THRESHOLD,
     ) -> dict[str, Any] | None:
         with self.engine.connect() as conn:
+            # SQLite's legacy driver does not start a read transaction for SELECTs.
+            # Explicitly pin one so all detail fields and the revision share a snapshot.
+            conn.exec_driver_sql("BEGIN")
             detail_df = pd.read_sql(
                 text(
                     f"""
@@ -194,24 +198,7 @@ class AnnotationMixin(ProviderBase):
                 },
             )
 
-            manual_rows = pd.read_sql(
-                text(
-                    """
-                    SELECT io.id, io.observation_uuid, s.scientific_name AS species,
-                           GROUP_CONCAT(b.key) AS tags,
-                           io.count, io.start_sec, io.end_sec, io.labeled_by, io.labeled_at
-                    FROM individual_observations io
-                    LEFT JOIN species s ON s.id = io.species_id
-                    LEFT JOIN observation_tags ot ON ot.video_id = io.video_id AND ot.observation_id = io.id
-                    LEFT JOIN behaviors b ON b.id = ot.behavior_id
-                    WHERE io.video_id = :video_id
-                    GROUP BY io.id, io.observation_uuid, s.scientific_name, io.count, io.start_sec, io.end_sec, io.labeled_by, io.labeled_at
-                    ORDER BY COALESCE(io.start_sec, 0.0), s.scientific_name
-                    """
-                ),
-                conn,
-                params={"video_id": video_id},
-            )
+            manual_rows = self._manual_annotation_rows(conn, video_id)
 
             tag_rows = conn.execute(
                 text(
@@ -248,7 +235,7 @@ class AnnotationMixin(ProviderBase):
         suggestion_candidates: dict[str, dict] = {}
 
         def _add_candidate(species: str, prob: float, count_val) -> None:
-            count = max(1, int(round(count_val))) if pd.notna(count_val) else 1
+            count = max(1, round(count_val)) if pd.notna(count_val) else 1
             if (
                 species not in suggestion_candidates
                 or prob > suggestion_candidates[species]["probability"]
@@ -279,13 +266,20 @@ class AnnotationMixin(ProviderBase):
         video_tag_keys = [r[0] for r in tag_rows]
         row_dict = detail_df.iloc[0].to_dict()
         row_dict["model_suggestions"] = suggestions
-        return self._build_video_detail_row(
+        detail = self._build_video_detail_row(
             row_dict,
             manual_rows,
             blank_threshold,
             species_threshold,
             video_tag_keys,
         )
+        detail["review_revision"] = self._review_revision(
+            detail.get("is_blank"),
+            detail["manual_selections"],
+            detail.get("review_later"),
+            detail.get("video_tags", []),
+        )
+        return detail
 
     def _build_video_detail_row(
         self,
@@ -295,28 +289,7 @@ class AnnotationMixin(ProviderBase):
         species_threshold: float,
         video_tag_keys: list[str] | None = None,
     ) -> dict[str, Any]:
-        def _parse_tags(raw) -> list[str]:
-            if not raw or (isinstance(raw, float) and pd.isna(raw)):
-                return []
-            return [t.strip() for t in str(raw).split(",") if t.strip()]
-
-        selections = []
-        for _, manual in manual_rows.iterrows():
-            selections.append(
-                {
-                    "id": int(manual.get("id")) if pd.notna(manual.get("id")) else None,
-                    "observation_uuid": manual.get("observation_uuid"),
-                    "species": str(manual.get("species")),
-                    "tags": _parse_tags(manual.get("tags")),
-                    "count": int(manual.get("count")) if pd.notna(manual.get("count")) else None,
-                    "start_sec": float(manual.get("start_sec")),
-                    "end_sec": float(manual.get("end_sec"))
-                    if pd.notna(manual.get("end_sec"))
-                    else None,
-                    "labeled_by": manual.get("labeled_by"),
-                    "labeled_at": manual.get("labeled_at"),
-                }
-            )
+        selections = self._parse_manual_selections(manual_rows)
         row["manual_selections"] = selections
         row["video_tags"] = video_tag_keys or []
         row["species_behavior_json"] = json.dumps(selections) if selections else None
@@ -355,6 +328,119 @@ class AnnotationMixin(ProviderBase):
         )
 
         return row
+
+    @staticmethod
+    def _parse_manual_selections(manual_rows: pd.DataFrame) -> list[dict[str, Any]]:
+        def parse_tags(raw) -> list[str]:
+            if not raw or (isinstance(raw, float) and pd.isna(raw)):
+                return []
+            return [tag.strip() for tag in str(raw).split(",") if tag.strip()]
+
+        selections = []
+        for _, manual in manual_rows.iterrows():
+            selections.append(
+                {
+                    "id": int(manual.get("id")) if pd.notna(manual.get("id")) else None,
+                    "observation_uuid": manual.get("observation_uuid"),
+                    "species": str(manual.get("species")),
+                    "tags": parse_tags(manual.get("tags")),
+                    "individual_tags": parse_tags(manual.get("individual_tags")),
+                    "count": int(manual.get("count")) if pd.notna(manual.get("count")) else None,
+                    "start_sec": float(manual.get("start_sec")),
+                    "end_sec": float(manual.get("end_sec"))
+                    if pd.notna(manual.get("end_sec"))
+                    else None,
+                    "labeled_by": manual.get("labeled_by"),
+                    "labeled_at": manual.get("labeled_at"),
+                }
+            )
+        return selections
+
+    @staticmethod
+    def _review_revision(is_blank, selections, review_later=False, video_tags=None) -> str:
+        annotations = {
+            "is_blank": is_blank,
+            "selections": [
+                {
+                    "id": row.get("id"),
+                    "observation_uuid": None
+                    if pd.isna(row.get("observation_uuid"))
+                    else row.get("observation_uuid"),
+                    "species": row.get("species"),
+                    "tags": sorted(row.get("tags") or []),
+                    "individual_tags": sorted(row.get("individual_tags") or []),
+                    "count": None if pd.isna(row.get("count")) else row.get("count"),
+                    "start_sec": None if pd.isna(row.get("start_sec")) else row.get("start_sec"),
+                    "end_sec": None if pd.isna(row.get("end_sec")) else row.get("end_sec"),
+                    "labeled_by": None
+                    if pd.isna(row.get("labeled_by"))
+                    else row.get("labeled_by"),
+                }
+                for row in selections
+            ],
+        }
+
+        def digest(value) -> str:
+            encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+        return json.dumps(
+            {
+                "annotations": digest(annotations),
+                "review_later": digest(bool(review_later)),
+                "video_tags": digest(sorted(video_tags or [])),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+
+    @staticmethod
+    def _manual_annotation_rows(conn: Connection, video_id: str) -> pd.DataFrame:
+        return pd.read_sql(
+            text(
+                "SELECT io.id, io.observation_uuid, s.scientific_name AS species, "
+                "GROUP_CONCAT(DISTINCT b.key) AS tags, "
+                "GROUP_CONCAT(DISTINCT st.key) AS individual_tags, "
+                "io.count, io.start_sec, io.end_sec, "
+                "io.labeled_by, io.labeled_at FROM individual_observations io "
+                "LEFT JOIN species s ON s.id = io.species_id "
+                "LEFT JOIN observation_tags ot ON ot.video_id = io.video_id AND ot.observation_id = io.id "
+                "LEFT JOIN behaviors b ON b.id = ot.behavior_id "
+                "LEFT JOIN species_observation_tags sot ON sot.video_id = io.video_id AND sot.observation_id = io.id "
+                "LEFT JOIN tags st ON st.id = sot.tag_id "
+                "WHERE io.video_id = :video_id "
+                "GROUP BY io.id, io.observation_uuid, s.scientific_name, io.count, io.start_sec, "
+                "io.end_sec, io.labeled_by, io.labeled_at "
+                "ORDER BY COALESCE(io.start_sec, 0.0), s.scientific_name, io.id"
+            ),
+            conn,
+            params={"video_id": video_id},
+        )
+
+    def _current_review_revision(self, conn: Connection, video_id: str) -> str:
+        label = conn.execute(
+            text("SELECT is_blank, review_later FROM video_labels WHERE video_id = :vid"),
+            {"vid": video_id},
+        ).first()
+        rows = self._manual_annotation_rows(conn, video_id)
+        selections = self._parse_manual_selections(rows)
+        video_tags = (
+            conn.execute(
+                text(
+                    "SELECT t.key FROM video_tags vt JOIN tags t ON t.id = vt.tag_id "
+                    "WHERE vt.video_id = :vid ORDER BY t.key"
+                ),
+                {"vid": video_id},
+            )
+            .scalars()
+            .all()
+        )
+        return self._review_revision(
+            None if label is None else (None if label.is_blank is None else bool(label.is_blank)),
+            selections,
+            bool(label.review_later) if label else False,
+            video_tags,
+        )
 
     def delete_model_annotations(self, project_id: str | None) -> int:
         if not project_id:
@@ -484,6 +570,12 @@ class AnnotationMixin(ProviderBase):
         # ── Preload current state for every affected video ──────────────────
         existing_obs: dict[str, dict[int, Any]] = {}
         existing_obs_tags: dict[str, dict[int, set[str]]] = {}
+        existing_obs_individual_tags: dict[str, dict[int, set[str]]] = {}
+        species_tag_ids: dict[str, str] = {}
+        for key, tag_id in conn.execute(
+            text("SELECT key, id FROM tags WHERE species_individual_eligible = 1")
+        ):
+            species_tag_ids[key] = tag_id
         if review_ids:
             params: dict[str, Any] = {}
             id_list = bind_id_list(params, "vids", review_ids)
@@ -506,6 +598,17 @@ class AnnotationMixin(ProviderBase):
                 params,
             ):
                 existing_obs_tags.setdefault(vid, {}).setdefault(oid, set()).add(bid)
+            params = {}
+            id_list = bind_id_list(params, "vids", review_ids)
+            for vid, oid, key in conn.execute(
+                text(
+                    "SELECT sot.video_id, sot.observation_id, t.key "
+                    "FROM species_observation_tags sot JOIN tags t ON t.id = sot.tag_id "
+                    f"WHERE sot.video_id IN {id_list}"
+                ),
+                params,
+            ):
+                existing_obs_individual_tags.setdefault(vid, {}).setdefault(oid, set()).add(key)
 
         _no_label = {
             "is_blank": None,
@@ -537,6 +640,8 @@ class AnnotationMixin(ProviderBase):
         obs_deletes: list[dict] = []
         tag_deletes: list[dict] = []
         tag_inserts: list[dict] = []
+        species_tag_deletes: list[dict] = []
+        species_tag_inserts: list[dict] = []
         label_rows: dict[str, dict[str, Any]] = {}
 
         for review in reviews:
@@ -549,6 +654,7 @@ class AnnotationMixin(ProviderBase):
                 values[0]: oid for oid, values in existing_map.items() if values[0]
             }
             obs_tags = existing_obs_tags.get(video_id, {})
+            obs_individual_tags = existing_obs_individual_tags.get(video_id, {})
 
             # Special case: clearing all annotations (only if not appending)
             if not append and not selections and is_blank is None:
@@ -564,6 +670,7 @@ class AnnotationMixin(ProviderBase):
             used_ids = set(existing_map)
             newly_added = 0
             obs_tags_to_sync: dict[int, list[str]] = {}
+            obs_individual_tags_to_sync: dict[int, tuple[list[str], str | None]] = {}
 
             for row in normalized:
                 obs_id = row.get("id")
@@ -574,15 +681,40 @@ class AnnotationMixin(ProviderBase):
                 if matched_id is not None:
                     obs_id = matched_id
                     _ex_uuid, ex_sp, ex_cnt, ex_start, ex_end, ex_lby = existing_map[obs_id]
-                    tags_changed = set(row["tag_ids"]) != obs_tags.get(obs_id, set())
-                    changed = tags_changed or observation_fields_changed(
-                        (ex_sp, ex_cnt, ex_start, ex_end),
-                        (row["species_id"], row["count"], row["start_sec"], row["end_sec"]),
+                    tag_ids = row["tag_ids"]
+                    tags_changed = tag_ids is not None and set(tag_ids) != obs_tags.get(
+                        obs_id, set()
+                    )
+                    individual_tag_keys = row["individual_tag_keys"]
+                    individual_tags_changed = individual_tag_keys is not None and set(
+                        individual_tag_keys
+                    ) != obs_individual_tags.get(obs_id, set())
+                    if individual_tag_keys is not None:
+                        unavailable = set(individual_tag_keys) - set(species_tag_ids)
+                        unavailable -= obs_individual_tags.get(obs_id, set())
+                        if unavailable:
+                            raise ValueError(
+                                "Tags are not available for Species individuals: "
+                                + ", ".join(sorted(unavailable))
+                            )
+                    changed = (
+                        tags_changed
+                        or observation_fields_changed(
+                            (ex_sp, ex_cnt, ex_start, ex_end),
+                            (row["species_id"], row["count"], row["start_sec"], row["end_sec"]),
+                        )
+                        or individual_tags_changed
                     )
                     if changed:
-                        # The UI echoes back the stored name; if it hasn't changed,
-                        # use the caller's name instead.
-                        echoed_name = row.get("labeled_by")
+                        if review.get("preserve_observation_attribution"):
+                            author = row["labeled_by"]
+                            labeled_at = _dt_str(row.get("labeled_at")) or now_str
+                        else:
+                            # Interactive review echoes back the stored name.
+                            echoed_name = row.get("labeled_by")
+                            author = labeled_by if echoed_name == ex_lby else echoed_name
+                            author = author or labeled_by
+                            labeled_at = now_str
                         obs_updates.append(
                             {
                                 "vid": video_id,
@@ -591,16 +723,19 @@ class AnnotationMixin(ProviderBase):
                                 "count": row["count"],
                                 "start_sec": row["start_sec"],
                                 "end_sec": row["end_sec"],
-                                "labeled_by": (
-                                    labeled_by if echoed_name == ex_lby else echoed_name
-                                )
-                                or labeled_by,
-                                "labeled_at": now_str,
+                                "labeled_by": author,
+                                "labeled_at": labeled_at,
                                 "updated_at": now_str,
                             }
                         )
                     to_delete.discard(obs_id)
-                    obs_tags_to_sync[obs_id] = row["tag_ids"]
+                    if tag_ids is not None:
+                        obs_tags_to_sync[obs_id] = tag_ids
+                    if individual_tag_keys is not None:
+                        obs_individual_tags_to_sync[obs_id] = (
+                            individual_tag_keys,
+                            row.get("labeled_by") or labeled_by,
+                        )
                 else:
                     # New record — honour caller-supplied id so re-imports stay stable
                     new_id = obs_id if (obs_id and obs_id not in used_ids) else max_id + 1
@@ -622,7 +757,20 @@ class AnnotationMixin(ProviderBase):
                             "updated_at": now_str,
                         }
                     )
-                    obs_tags_to_sync[new_id] = row["tag_ids"]
+                    if row["tag_ids"] is not None:
+                        obs_tags_to_sync[new_id] = row["tag_ids"]
+                    individual_tag_keys = row["individual_tag_keys"]
+                    if individual_tag_keys is not None:
+                        unavailable = set(individual_tag_keys) - set(species_tag_ids)
+                        if unavailable:
+                            raise ValueError(
+                                "Tags are not available for Species individuals: "
+                                + ", ".join(sorted(unavailable))
+                            )
+                        obs_individual_tags_to_sync[new_id] = (
+                            individual_tag_keys,
+                            row.get("labeled_by") or labeled_by,
+                        )
 
             obs_deletes.extend({"vid": video_id, "oid": o} for o in to_delete)
 
@@ -644,6 +792,20 @@ class AnnotationMixin(ProviderBase):
                 for o, tag_ids in obs_tags_to_sync.items()
                 for bid in tag_ids
             )
+            for oid in to_delete:
+                species_tag_deletes.append({"vid": video_id, "oid": oid})
+            for oid, (tag_keys, author) in obs_individual_tags_to_sync.items():
+                species_tag_deletes.append({"vid": video_id, "oid": oid})
+                species_tag_inserts.extend(
+                    {
+                        "vid": video_id,
+                        "oid": oid,
+                        "tag_id": species_tag_ids[key],
+                        "tagged_by": author,
+                        "tagged_at": now_str,
+                    }
+                    for key in tag_keys
+                )
 
         for vid, value in review_later.items():
             vals = label_rows.get(vid)
@@ -692,6 +854,23 @@ class AnnotationMixin(ProviderBase):
                     " (video_id, observation_id, behavior_id) VALUES (:vid, :oid, :bid)"
                 ),
                 tag_inserts,
+            )
+        if species_tag_deletes:
+            conn.execute(
+                text(
+                    "DELETE FROM species_observation_tags "
+                    "WHERE video_id = :vid AND observation_id = :oid"
+                ),
+                species_tag_deletes,
+            )
+        if species_tag_inserts:
+            conn.execute(
+                text(
+                    "INSERT OR IGNORE INTO species_observation_tags "
+                    "(video_id, observation_id, tag_id, tagged_by, tagged_at) "
+                    "VALUES (:vid, :oid, :tag_id, :tagged_by, :tagged_at)"
+                ),
+                species_tag_inserts,
             )
         if label_rows:
             conn.execute(

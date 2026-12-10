@@ -152,7 +152,7 @@ def list_reference_videos(session, project_id: str, camera_id: str) -> list[dict
     ]
 
 
-def get_distance_reference_videos(session, video_id: str) -> list[dict]:
+def get_distance_reference_videos(session, video_id: str, *, discover: bool = True) -> list[dict]:
     """Discover tagged clips while retaining references for saved sample evidence."""
     video = session.get(Video, video_id)
     if video is None:
@@ -170,7 +170,18 @@ def get_distance_reference_videos(session, video_id: str) -> list[dict]:
             reference_tagged(session),
         )
     }
-    if sources:
+    if sources and discover:
+        registered = {
+            path
+            for (path,) in session.query(ReferenceVideo.video_path).filter(
+                ReferenceVideo.project_id == project_id,
+                ReferenceVideo.video_path.in_(sources),
+            )
+        }
+        missing = sources.keys() - registered
+    else:
+        missing = set()
+    if missing:
         session.execute(
             sqlite_insert(ReferenceVideo)
             .values(
@@ -180,7 +191,7 @@ def get_distance_reference_videos(session, video_id: str) -> list[dict]:
                         "video_path": path,
                         "deployment_id": deployment_id,
                     }
-                    for path in sources
+                    for path in sorted(missing)
                 ]
             )
             .on_conflict_do_nothing(index_elements=["project_id", "video_path"])
@@ -205,7 +216,7 @@ def get_distance_reference_videos(session, video_id: str) -> list[dict]:
     )
     result = []
     for row in rows:
-        if row.deployment_id is None and row.video_path in sources:
+        if discover and row.deployment_id is None and row.video_path in sources:
             candidate = video_deployment_for_label(
                 sources[row.video_path], row.unresolved_camera_label
             )

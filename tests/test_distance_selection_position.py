@@ -38,7 +38,7 @@ def keyboard_target(page, key, **flags):
             let handler, clicked = null;
             global.window = {addEventListener(type, callback) {handler = callback;}};
             global.document = {
-                querySelector() {return state.dialog ? {} : null;},
+                querySelector(selector) {return selector === '.distance-workspace' || state.dialog ? {} : null;},
                 querySelectorAll() {return state.ids.map(id => ({
                     dataset: {distanceActive: String(id === state.active)},
                     querySelector() {return {disabled: state.busy, click() {clicked = id;}};},

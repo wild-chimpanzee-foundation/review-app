@@ -215,7 +215,12 @@ async def render_filter_drawer_body(page):
             selected_tag_keys: set[str] = set(_init_selected_tags)
 
             assigned_tag_keys = set(filter_options.get("tag_values", []))
-            project_tags = [t for t in all_tags if t["key"] in assigned_tag_keys]
+            project_tags = [
+                t
+                for t in all_tags
+                if t["key"] in assigned_tag_keys
+                and (t["video_eligible"] or t["key"] in selected_tag_keys)
+            ]
 
             if project_tags:
 

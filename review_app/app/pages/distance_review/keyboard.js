@@ -9,6 +9,10 @@ window.addEventListener('keydown', event => {
     // These panels handle keys locally, including confirmations over the clock dialog.
     if (event.target.closest('[data-distance-dialog-keyboard="true"]')) return;
 
+    // The listener can outlive this route during client-side navigation. Only
+    // handle shortcuts while the Distance workspace is actually mounted.
+    if (!document.querySelector('.distance-workspace')) return;
+
     const clockDialog = document.querySelector('.q-dialog[aria-modal=true][data-distance-clock-dialog="true"]');
     if (clockDialog) {
         if (event.shiftKey || event.ctrlKey) return;

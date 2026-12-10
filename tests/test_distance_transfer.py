@@ -621,3 +621,44 @@ def test_bad_zip_and_wrong_version_are_rejected(manual_data):
             target.writestr(name, content)
     with pytest.raises(ValueError, match="format/version"):
         dp.preview_distance_annotations_import(project.id, output.getvalue())
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_browser_distance_export_matches_provider(manual_data, shared, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from review_app.lan import access, overview_api
+
+    provider, project, _, _, species, deer, _, _, _ = manual_data
+    monkeypatch.setattr(access, "account_projects", lambda *_: {project.id})
+    app = FastAPI()
+    role = "annotator"
+
+    @app.middleware("http")
+    async def set_account(request, call_next):
+        request.state.account = type("Account", (), {"role": role})()
+        return await call_next(request)
+
+    app.include_router(overview_api.build_overview_router(lambda: provider, shared=shared))
+    client = TestClient(app)
+    url = f"/api/overview/{project.id}/distance-export"
+    filters = {"species_id": species["deer"], "start_time": "18:00", "end_time": "20:00"}
+    if shared:
+        assert client.get(f"{url}/species").status_code == 403
+        assert client.get(f"{url}/preview", params=filters).status_code == 403
+        assert client.post(url, json={"task_ids": [deer]}).status_code == 403
+        role = "admin"
+
+    assert species["deer"] in client.get(f"{url}/species").json()
+    preview = client.get(f"{url}/preview", params=filters)
+    assert preview.status_code == 200
+    assert [task["task_id"] for task in preview.json()["tasks"]] == [deer]
+    invalid = client.get(f"{url}/preview", params={**filters, "end_time": "18:00"})
+    assert invalid.status_code == 422
+    assert client.post(url, json={"task_ids": ["unknown"]}).status_code == 422
+
+    download = client.post(url, json={"task_ids": [deer]})
+    assert download.status_code == 200
+    assert download.headers["content-type"].startswith("text/tab-separated-values")
+    assert download.headers["content-disposition"].endswith('.tsv"')
+    assert download.content == provider.export_distance_measurements(project.id, [deer])

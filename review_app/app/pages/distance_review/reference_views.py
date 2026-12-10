@@ -279,13 +279,16 @@ def render_frames(context: ReferenceViewsContext) -> None:
                 ),
             )
             for choice in context.skip_choices:
+                skip_key = (
+                    "not-visible" if choice["skip_reason"] == "midpoint not visible" else "absent"
+                )
                 ui.button(
                     t(choice["label"]),
                     color="grey-7",
                     on_click=lambda _e, choice=choice: context.preview_frame(choice),
                 ).props(
                     "dense unelevated" if choice["id"] == context.selection_id else "dense outline"
-                ).bind_enabled_from(
+                ).props(f'data-distance-skip-choice="{skip_key}"').bind_enabled_from(
                     context.busy_state,
                     "busy",
                     backward=lambda busy: not busy and not context.distance_locked,

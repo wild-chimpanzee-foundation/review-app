@@ -192,3 +192,52 @@ def sample_camera_time(review: dict, offset_ms: int) -> datetime | None:
     if offset_ms == 0 and anchor and review.get("opening_even_second"):
         return review["recorded_start"] + timedelta(milliseconds=anchor, seconds=-2)
     return time
+
+
+def review_sample_frame_offset(review, offset_ms, frame_rate, duration_sec):
+    if review and review.get("alignment_mode") == "imported":
+        return imported_sample_positions(review["imported_sample_times_s"], duration_sec)[
+            offset_ms
+        ]
+    if review and review.get("alignment_mode") == "simplified":
+        # Keep the selected even frame's phase in both directions. Legacy
+        # parity-only reviews retain their original playback grid.
+        anchor = review.get("clock_anchor_playback_ms")
+        return (
+            round(anchor + offset_ms - review["clock_anchor_offset_ms"], 9)
+            if anchor is not None
+            else float(offset_ms)
+        )
+    if review and review.get("clock_anchor_playback_ms") is not None:
+        if offset_ms == 0 and review.get("opening_even_second"):
+            return 0.0
+        anchor = review["clock_anchor_playback_ms"]
+        duration = duration_sec
+        remaining = duration - anchor / 1000 if duration is not None else None
+        return round(
+            anchor
+            + sample_frame_time(
+                offset_ms - review["clock_anchor_offset_ms"],
+                frame_rate,
+                remaining,
+            )
+            * 1000,
+            9,
+        )
+    return round(
+        sample_frame_time(offset_ms, frame_rate, duration_sec) * 1000,
+        9,
+    )
+
+
+def review_sample_seek_offset(review, offset_ms, frame_rate, duration_sec):
+    frame_ms = review_sample_frame_offset(review, offset_ms, frame_rate, duration_sec)
+    if review and review.get("alignment_mode") in {"simplified", "imported"}:
+        return frame_ms
+    # Seek ten microseconds inside the chosen frame to avoid browser rounding
+    # to its predecessor. This does not move to a later frame.
+    padding_ms = 0.01
+    duration = duration_sec
+    if duration is not None and duration * 1000 > frame_ms:
+        padding_ms = min(padding_ms, (duration * 1000 - frame_ms) / 2)
+    return frame_ms + padding_ms if frame_ms else 0

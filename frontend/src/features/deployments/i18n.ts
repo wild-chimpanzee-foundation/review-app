@@ -1,0 +1,27 @@
+import { registerTranslations } from "../../shared/i18n";
+
+registerTranslations({
+  "Admin access required": "Accès administrateur requis", "Deployment was not found.": "Déploiement introuvable.",
+  "Edit deployment": "Modifier le déploiement", "Add deployment": "Ajouter un déploiement", "Save": "Enregistrer",
+  "No folders are linked to this deployment.": "Aucun dossier n’est lié à ce déploiement.",
+  "Videos in this deployment ({count})": "Vidéos dans ce déploiement ({count})",
+  "No ordinary video is available": "Aucune vidéo ordinaire disponible", "Comparison deployment found": "Déploiement de comparaison trouvé",
+  "Review folder": "Examiner le dossier", "Search deployments": "Rechercher des déploiements",
+  "No deployments match your search.": "Aucun déploiement ne correspond à la recherche.",
+  "No deployments in this group.": "Aucun déploiement dans ce groupe.", "No deployments are available.": "Aucun déploiement disponible.",
+  "Choose a project to see its deployments.": "Choisissez un projet pour afficher ses déploiements.",
+  "This deployment is unavailable for the selected project.": "Ce déploiement n’est pas disponible pour le projet sélectionné.",
+  "There are no reference folders waiting for review.": "Aucun dossier de référence n’attend d’examen.",
+  "Folder {current} of {total}": "Dossier {current} sur {total}",
+  "Ordinary footage unavailable": "Les vidéos ordinaires sont indisponibles",
+  "Mark ordinary footage unavailable": "Signaler les vidéos ordinaires indisponibles",
+  "Reopen review": "Rouvrir la révision", "Saving folder review…": "Enregistrement de la révision du dossier…",
+  "Optional note": "Note facultative", "Back": "Précédent", "Skip": "Ignorer", "Cancel": "Annuler",
+  "Folder review complete. Applied: {applied}; skipped: {skipped}.": "Révision des dossiers terminée. Appliqués : {applied} ; ignorés : {skipped}.",
+  "Ordinary videos ({count})": "Vidéos ordinaires ({count})", "Reference videos ({count})": "Vidéos de référence ({count})",
+  "No reference video": "Aucune vidéo de référence", "No ordinary video": "Aucune vidéo ordinaire", "Matched": "Associé",
+  "Open review": "Ouvrir la revue", "Folders": "Dossiers", "Overview": "Aperçu", "Deployments": "Déploiements",
+  "Deployment ID": "ID du déploiement", "Display name": "Nom affiché", "Camera ID": "ID de la caméra",
+  "Installation date": "Date d’installation", "Retrieval date": "Date de récupération", "Transect ID": "ID du transect",
+  "Habitat": "Habitat", "Notes": "Notes", "(required)": "(obligatoire)", "(optional)": "(facultatif)",
+});

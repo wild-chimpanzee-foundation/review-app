@@ -239,6 +239,23 @@ class ObservationTag(Base):
     behavior_id: Mapped[str] = mapped_column(String, ForeignKey("behaviors.id"), primary_key=True)
 
 
+class SpeciesObservationTag(Base):
+    __tablename__ = "species_observation_tags"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ("video_id", "observation_id"),
+            ("individual_observations.video_id", "individual_observations.id"),
+            ondelete="CASCADE",
+        ),
+    )
+
+    video_id: Mapped[str] = mapped_column(String, primary_key=True)
+    observation_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tag_id: Mapped[str] = mapped_column(String, ForeignKey("tags.id"), primary_key=True)
+    tagged_by: Mapped[str | None] = mapped_column(String)
+    tagged_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
 class ProjectSpecies(Base):
     __tablename__ = "project_species"
 
@@ -333,6 +350,14 @@ class Tag(Base):
     color: Mapped[str | None] = mapped_column(String)
     icon: Mapped[str | None] = mapped_column(String)
     is_custom: Mapped[bool] = mapped_column(Boolean, default=False)
+    video_eligible: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    species_individual_eligible: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
+    distance_individual_eligible: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
+    # Kept for older CSV and assignment packages; new code uses the scoped fields above.
     individual_eligible: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
@@ -354,9 +379,71 @@ class AppSetting(Base):
 
 class Annotator(Base):
     __tablename__ = "annotators"
+    __table_args__ = (
+        Index(
+            "uq_annotators_username",
+            "username",
+            unique=True,
+            sqlite_where=text("username IS NOT NULL"),
+        ),
+    )
 
     name: Mapped[str] = mapped_column(String, primary_key=True)
+    display_name: Mapped[str | None] = mapped_column(String)
+    username: Mapped[str | None] = mapped_column(String)
+    password_hash: Mapped[str | None] = mapped_column(String)
+    role: Mapped[str] = mapped_column(String, default="annotator", server_default="annotator")
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class LegacyAnnotatorAlias(Base):
+    """Historical annotator IDs resolved to the annotator account that owns them."""
+
+    __tablename__ = "legacy_annotator_aliases"
+    __table_args__ = (Index("idx_legacy_annotator_aliases_annotator", "annotator_name"),)
+
+    legacy_id: Mapped[str] = mapped_column(String, primary_key=True)
+    annotator_name: Mapped[str] = mapped_column(
+        String, ForeignKey("annotators.name", ondelete="CASCADE")
+    )
+
+
+class AnnotatorProjectAccess(Base):
+    __tablename__ = "annotator_project_access"
+
+    annotator_name: Mapped[str] = mapped_column(
+        String, ForeignKey("annotators.name", ondelete="CASCADE"), primary_key=True
+    )
+    project_id: Mapped[str] = mapped_column(
+        String, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class BrowserSession(Base):
+    __tablename__ = "browser_sessions"
+    __table_args__ = (
+        Index("idx_browser_sessions_annotator", "annotator_name"),
+        Index("idx_browser_sessions_expiry", "expires_at"),
+    )
+
+    token_hash: Mapped[str] = mapped_column(String, primary_key=True)
+    annotator_name: Mapped[str] = mapped_column(
+        String, ForeignKey("annotators.name", ondelete="CASCADE")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class AnnotatorSetupCode(Base):
+    __tablename__ = "annotator_setup_codes"
+    __table_args__ = (Index("idx_annotator_setup_codes_annotator", "annotator_name"),)
+
+    code_hash: Mapped[str] = mapped_column(String, primary_key=True)
+    annotator_name: Mapped[str] = mapped_column(
+        String, ForeignKey("annotators.name", ondelete="CASCADE")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class VideoAssignment(Base):

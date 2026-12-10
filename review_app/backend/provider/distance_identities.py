@@ -254,7 +254,7 @@ def set_distance_individual_attributes(
         )
     }
     if any(
-        not tag.individual_eligible and tag_id not in previously_assigned
+        not tag.distance_individual_eligible and tag_id not in previously_assigned
         for tag_id, tag in tag_rows.items()
     ):
         raise ValueError("Tag is not eligible for individual assignments")
@@ -309,7 +309,9 @@ def set_distance_individual_anchor(
     reopen_individual_review(session, row)
 
 
-def list_distance_individuals(session, video_id: str) -> list[dict]:
+def list_distance_individuals(
+    session, video_id: str, *, refresh_completion: bool = True
+) -> list[dict]:
     task = resolve_task(session, video_id)
     individuals = (
         session.query(DistanceIndividual)
@@ -328,6 +330,7 @@ def list_distance_individuals(session, video_id: str) -> list[dict]:
         .order_by(DistanceIndividualTag.tag_id)
     ):
         tags.setdefault(individual_id, []).append(tag_id)
-    for row in individuals:
-        refresh_individual_completion(session, row)
+    if refresh_completion:
+        for row in individuals:
+            refresh_individual_completion(session, row)
     return [{**_record(row), "tag_ids": tags.get(row.id, [])} for row in individuals]

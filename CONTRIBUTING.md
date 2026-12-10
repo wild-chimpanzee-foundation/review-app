@@ -115,6 +115,38 @@ helpers use the caller's SQLAlchemy session so sample/infant/completion changes
 share one transaction. Keep domain helpers independent of NiceGUI; the existing
 provider/config integration remains outside this focused cleanup.
 
+## TypeScript frontend
+
+Use the corresponding NiceGUI page to check workflow parity. Read the
+[TypeScript port tracker](docs/decisions/typescript-port-tracker.md) before
+changing a workflow. Check what the user can do, what gets saved, and how the
+page recovers from empty states and errors. Use a disposable project for
+workflow comparisons.
+
+- **Shared state and page lifecycle.** Reuse the existing project selection,
+  navigation, auth, and request helpers. Give each piece of shared state one
+  owner. Invalidate page requests when the page closes, the project changes,
+  or a newer request supersedes them. Guard both success and error handlers.
+  Include closing and reopening the same project when checking for races.
+- **Browser and server responsibilities.** TypeScript owns playback, seeking,
+  keyboard shortcuts, overlays, and drafts. Python owns review rules,
+  authorization, attribution, and transactions. Allocations determine queue
+  membership. Project grants determine access to footage and annotations.
+- **Concurrent saves.** Bind the loaded revision to the draft and validate
+  it in the save transaction. On a `409 Conflict`, keep the draft and show
+  reload guidance. Bookmark and tag actions must leave the draft's annotation
+  revision tied to the annotations the user loaded.
+- **Deployment modes and existing data.** Check the affected behavior in
+  shared mode with accounts and project grants and in standalone mode with a
+  local profile. Shared mode supports HTTP on the trusted team LAN. Preserve
+  project data, historical authorship, footage links, and Distance references.
+  See the [Shared LAN Review decision](docs/decisions/shared-lan-review.md).
+- **Verification.** Build the frontend, run focused API tests, and smoke-test
+  the affected workflow through the browser entry point in Chromium. Use real
+  footage for playback, keyboard, and layout checks. Exercise navigation while
+  requests or playback are active when the change affects the page lifecycle.
+  Update the port tracker with what was verified and what remains.
+
 ## Linting and formatting
 
 Ruff is configured in `pyproject.toml` (line length 99, isort enabled). The pre-commit hook auto-fixes and formats on commit. To apply the same fixes manually:

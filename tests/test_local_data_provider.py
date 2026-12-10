@@ -54,7 +54,8 @@ def test_failed_restore_reopens_original_provider(temp_workspace, monkeypatch):
     candidate = create_backup(reason="test")
     dp.set_setting("restore_test", "original")
 
-    def fail_reopen():
+    def fail_reopen(*, data_dir):
+        assert data_dir == dp.db_dir
         with pytest.raises(RestoreCopyError, match="paused for restore"):
             dp.engine.connect()
         raise RuntimeError("reopen failed")

@@ -137,17 +137,33 @@ def _render_custom_tag_row(section: TagsSection, tag: dict) -> None:
         dlg.close()
         section.render.refresh()
 
-    def set_individual_eligibility(event):
-        dp.set_tag_individual_eligibility(tag["key"], bool(event.value))
+    def set_scope(scope: str, value: bool):
+        scopes = {
+            "video_eligible": bool(tag["video_eligible"]),
+            "species_individual_eligible": bool(tag["species_individual_eligible"]),
+            "distance_individual_eligible": bool(tag["distance_individual_eligible"]),
+        }
+        scopes[scope] = value
+        dp.set_tag_scopes(tag["key"], **scopes)
         section.render.refresh()
 
     with ui.row().classes("w-full items-center gap-sm"):
         ui.chip(_tag_label(tag), icon="label", color=color).props("outline")
         ui.label(tag["key"]).classes("text-caption text-grey-5 col")
         ui.checkbox(
-            t("settings_tag_individual_eligible"),
-            value=tag["individual_eligible"],
-            on_change=set_individual_eligibility,
+            t("settings_tag_video_eligible"),
+            value=tag["video_eligible"],
+            on_change=lambda event: set_scope("video_eligible", bool(event.value)),
+        ).props("dense")
+        ui.checkbox(
+            t("settings_tag_species_individual_eligible"),
+            value=tag["species_individual_eligible"],
+            on_change=lambda event: set_scope("species_individual_eligible", bool(event.value)),
+        ).props("dense")
+        ui.checkbox(
+            t("settings_tag_distance_individual_eligible"),
+            value=tag["distance_individual_eligible"],
+            on_change=lambda event: set_scope("distance_individual_eligible", bool(event.value)),
         ).props("dense")
         ui.button(icon="edit", on_click=open_edit_dialog).props(
             "flat round dense size=sm color=grey-6"

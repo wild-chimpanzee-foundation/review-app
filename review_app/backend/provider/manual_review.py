@@ -20,7 +20,9 @@ def normalize_manual_selections(
     so bulk imports can reuse it with maps loaded once instead of per video.
     """
 
-    def _parse_tag_ids(selection: dict) -> list[str]:
+    def _parse_tag_ids(selection: dict) -> list[str] | None:
+        if "tags" not in selection and "behavior" not in selection:
+            return None
         raw = selection.get("tags")
         if raw is None:
             # Legacy import: fall back to single "behavior" key
@@ -32,6 +34,17 @@ def normalize_manual_selections(
         # Filter out legacy sentinel values
         keys = [k for k in keys if k not in ("unlabeled", "does_not_react", "")]
         return [behavior_id_map[k] for k in keys if k in behavior_id_map]
+
+    def _parse_individual_tags(selection: dict) -> list[str] | None:
+        if "individual_tags" not in selection:
+            return None
+        raw = selection.get("individual_tags") or []
+        if not isinstance(raw, list) or any(not isinstance(key, str) for key in raw):
+            raise SpeciesError(
+                user_message_key="species_error_invalid_tags",
+                detail="Individual tags must be a list of tag keys",
+            )
+        return list(dict.fromkeys(key.strip() for key in raw if key.strip()))
 
     normalized: list[dict[str, Any]] = []
     for selection in selections:
@@ -73,6 +86,7 @@ def normalize_manual_selections(
                 "observation_uuid": observation_uuid,
                 "species_id": species_id_map.get(species),
                 "tag_ids": _parse_tag_ids(selection),
+                "individual_tag_keys": _parse_individual_tags(selection),
                 "count": count_val,
                 "start_sec": float(start_sec),
                 "end_sec": end_sec_val,

@@ -124,7 +124,13 @@ class QueueMixin(ProviderBase):
 
         return result
 
-    def get_video_queue(self, filters: dict[str, Any], active_project_id: str | None) -> list[str]:
+    def get_video_queue(
+        self,
+        filters: dict[str, Any],
+        active_project_id: str | None,
+        *,
+        assigned_to_ids: set[str] | None = None,
+    ) -> list[str]:
         # Safety invariant: only hardcoded SQL fragments and pre-validated keywords (ASC/DESC)
         # are interpolated into the query via f-strings. All user-supplied values must go
         # through bind params (the `params` dict). Do not interpolate filter values directly.
@@ -420,6 +426,18 @@ class QueueMixin(ProviderBase):
                 EXISTS (
                     SELECT 1 FROM video_assignments va
                     WHERE va.video_id = v.video_id AND va.assigned_to = :assigned_to
+                )""")
+
+        if assigned_to_ids is not None:
+            if not assigned_to_ids:
+                return []
+            placeholders = ", ".join(f":assigned_id{i}" for i in range(len(assigned_to_ids)))
+            for i, assigned_to_id in enumerate(sorted(assigned_to_ids)):
+                params[f"assigned_id{i}"] = assigned_to_id
+            where.append(f"""
+                EXISTS (
+                    SELECT 1 FROM video_assignments va
+                    WHERE va.video_id = v.video_id AND va.assigned_to IN ({placeholders})
                 )""")
 
         if selected_tags:

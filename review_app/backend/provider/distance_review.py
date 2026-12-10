@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from datetime import datetime
 
-from sqlalchemy import func
+from sqlalchemy import func, select
 
 from review_app.backend.db.models import (
     DistanceImport,
@@ -14,6 +14,7 @@ from review_app.backend.db.models import (
     DistanceReviewTask,
     DistanceSample,
     DistanceSampleBehavior,
+    LegacyAnnotatorAlias,
     ReferenceFrame,
     ReferenceVideo,
     Video,
@@ -205,7 +206,20 @@ def get_review_state(session, video_id: str, annotator_name: str) -> dict:
                 ),
             }
         )
-    progress = session.get(DistanceReviewProgress, (review.id, annotator_name))
+    legacy_names = session.scalars(
+        select(LegacyAnnotatorAlias.legacy_id).where(
+            LegacyAnnotatorAlias.annotator_name == annotator_name
+        )
+    ).all()
+    progress = (
+        session.query(DistanceReviewProgress)
+        .filter(
+            DistanceReviewProgress.task_id == review.id,
+            DistanceReviewProgress.annotator_name.in_([annotator_name, *legacy_names]),
+        )
+        .order_by(DistanceReviewProgress.updated_at.desc())
+        .first()
+    )
     return {
         "task": _record(review),
         "review": _record(review) if review.verified_at is not None else None,

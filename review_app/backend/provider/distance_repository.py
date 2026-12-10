@@ -575,52 +575,81 @@ class DistanceMixin(ProviderBase):
         behaviors = list(behavior_ids or [])
         _offset(offset_ms)
         with self.Session.begin() as session:
-            individual = session.get(DistanceIndividual, individual_id)
-            if individual is None:
-                raise ValueError("Distance individual not found")
-            review = individual.task
-            video = session.get(Video, review.video_id)
-            if review is None or review.verified_at is None:
-                raise ValueError("Verify the camera recording time before annotating samples")
-            schedule = review_offsets(review, video.duration_sec)
-            if offset_ms not in schedule:
-                raise ValueError("Offset is not a scheduled even camera second")
-            scheduled_context = (individual, video)
-            if not video.deployment_id:
-                raise ValueError("Resolve the video's project and camera before distance review")
-            scheduled_offsets = set(schedule)
-            affected_completion_ids: set[str] = set()
-            rows = []
-            for offset in schedule:
-                if offset < offset_ms:
-                    continue
-                result = self._save_distance_sample(
-                    session,
-                    individual_id,
-                    offset,
-                    reference_frame_id=reference_frame_id,
-                    distance_m=distance_m,
-                    skip_reason=skip_reason,
-                    behavior_ids=behaviors,
-                    infant_id=infant_id,
-                    create_infant=create_infant,
-                    creation_offset_ms=creation_offset_ms
-                    if creation_offset_ms is not None
-                    else offset_ms,
-                    labeled_by=labeled_by,
-                    scheduled_context=scheduled_context,
-                    scheduled_offsets=scheduled_offsets,
-                    deferred_completion_ids=affected_completion_ids,
-                )
-                infant_id = result.pop("infant_id")
-                create_infant = False
-                rows.append(result)
-            for affected_id in affected_completion_ids:
-                affected = session.get(DistanceIndividual, affected_id)
-                if affected is not None:
-                    refresh_individual_completion(session, affected, scheduled_offsets)
-            clear_completion(review)
-            return {"samples": rows, "infant_id": infant_id}
+            return self._apply_distance_to_end(
+                session,
+                individual_id,
+                offset_ms,
+                reference_frame_id=reference_frame_id,
+                distance_m=distance_m,
+                skip_reason=skip_reason,
+                behavior_ids=behaviors,
+                infant_id=infant_id,
+                create_infant=create_infant,
+                creation_offset_ms=creation_offset_ms,
+                labeled_by=labeled_by,
+            )
+
+    def _apply_distance_to_end(
+        self,
+        session,
+        individual_id,
+        offset_ms,
+        *,
+        reference_frame_id,
+        distance_m,
+        skip_reason,
+        behavior_ids,
+        infant_id,
+        create_infant,
+        creation_offset_ms,
+        labeled_by,
+    ):
+        individual = session.get(DistanceIndividual, individual_id)
+        if individual is None:
+            raise ValueError("Distance individual not found")
+        review = individual.task
+        video = session.get(Video, review.video_id)
+        if review is None or review.verified_at is None:
+            raise ValueError("Verify the camera recording time before annotating samples")
+        schedule = review_offsets(review, video.duration_sec)
+        if offset_ms not in schedule:
+            raise ValueError("Offset is not a scheduled even camera second")
+        scheduled_context = (individual, video)
+        if not video.deployment_id:
+            raise ValueError("Resolve the video's project and camera before distance review")
+        scheduled_offsets = set(schedule)
+        affected_completion_ids: set[str] = set()
+        rows = []
+        for offset in schedule:
+            if offset < offset_ms:
+                continue
+            result = self._save_distance_sample(
+                session,
+                individual_id,
+                offset,
+                reference_frame_id=reference_frame_id,
+                distance_m=distance_m,
+                skip_reason=skip_reason,
+                behavior_ids=behavior_ids,
+                infant_id=infant_id,
+                create_infant=create_infant,
+                creation_offset_ms=creation_offset_ms
+                if creation_offset_ms is not None
+                else offset_ms,
+                labeled_by=labeled_by,
+                scheduled_context=scheduled_context,
+                scheduled_offsets=scheduled_offsets,
+                deferred_completion_ids=affected_completion_ids,
+            )
+            infant_id = result.pop("infant_id")
+            create_infant = False
+            rows.append(result)
+        for affected_id in affected_completion_ids:
+            affected = session.get(DistanceIndividual, affected_id)
+            if affected is not None:
+                refresh_individual_completion(session, affected, scheduled_offsets)
+        clear_completion(review)
+        return {"samples": rows, "infant_id": infant_id}
 
     def save_distance_sample(
         self,

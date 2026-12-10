@@ -5,6 +5,33 @@ Distance Review work.
 
 ## Language
 
+### Installations
+
+**Standalone installation**:
+An installation where people open and review projects locally on one computer.
+Annotators can exchange assignments and returns with other installations.
+
+**Shared installation**:
+An installation where multiple annotators can save their review work directly
+to the same project over the local network.
+
+### People and access
+
+**Account**:
+An annotator identity enabled for sign-in to a shared installation. It is not a
+separate identity from the annotator record used to attribute review work.
+
+**Annotator**:
+The person identity recorded for annotation authorship, review progress, and
+work allocation. In a shared installation, this same identity holds sign-in
+credentials and access grants; a local standalone profile can use it without
+credentials.
+
+**Legacy annotator ID**:
+An annotator identifier already stored in saved review work. It can be mapped to
+the annotator account that now owns that work while the saved identifier remains
+unchanged.
+
 ### Footage and deployments
 
 **Physical camera**:

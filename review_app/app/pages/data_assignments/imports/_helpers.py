@@ -1,10 +1,8 @@
-import csv
-import io
-
 import pandas as pd
 from nicegui import ui
 
 from review_app.app.translations import t
+from review_app.backend.provider.import_service.csv_reader import read_upload_csv
 
 
 def col_val(state: dict, key: str) -> str:
@@ -22,21 +20,7 @@ def render_ambiguous_paths(paths: list[str]) -> None:
 
 
 def read_upload_file(content: bytes) -> pd.DataFrame:
-    for encoding in ("utf-8-sig", "latin-1"):
-        for quoting in (csv.QUOTE_MINIMAL, csv.QUOTE_NONE):
-            try:
-                return pd.read_csv(
-                    io.BytesIO(content),
-                    sep=None,
-                    engine="python",
-                    encoding=encoding,
-                    quoting=quoting,
-                )
-            except UnicodeDecodeError:
-                break  # wrong encoding, try next
-            except Exception:
-                continue  # parse error, try next quoting
-    raise ValueError("Could not parse file — try saving as UTF-8 CSV")
+    return read_upload_csv(content)
 
 
 def make_col_selects(state: dict, specs: list[tuple[str, dict]]) -> list[tuple[str, object]]:

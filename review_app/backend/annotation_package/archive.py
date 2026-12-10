@@ -15,6 +15,7 @@ VERSION = 2
 RETIRED_REFERENCE_VERSION = 3
 FOLDER_REVIEW_VERSION = 4
 DISTANCE_SETTINGS_VERSION = 5
+SCOPED_TAGS_VERSION = 6
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
 MEMBERS = ("manifest.json", "context.json", "work.json")
@@ -84,7 +85,7 @@ def validate_snapshot(manifest, context, work):
             context["deployments"],
             base,
             work,
-            include_reviews=version == FOLDER_REVIEW_VERSION
+            include_reviews=version in {FOLDER_REVIEW_VERSION, SCOPED_TAGS_VERSION}
             or (
                 version == DISTANCE_SETTINGS_VERSION
                 and isinstance(context["deployments"], dict)
@@ -124,6 +125,7 @@ def _validate_snapshot(manifest, context, work):
         RETIRED_REFERENCE_VERSION,
         FOLDER_REVIEW_VERSION,
         DISTANCE_SETTINGS_VERSION,
+        SCOPED_TAGS_VERSION,
     }:
         raise ValueError("Unsupported assignment format/version")
     if manifest["stage"] not in {"species", "distance"} or manifest["direction"] not in {
@@ -197,17 +199,24 @@ def _validate_snapshot(manifest, context, work):
         },
         "key",
     )
+    tag_schema = {
+        "key": TEXT,
+        "name_en": TEXT,
+        "name_fr": OPTIONAL_TEXT,
+        "color": OPTIONAL_TEXT,
+        "icon": OPTIONAL_TEXT,
+        "is_custom": (bool,),
+        "individual_eligible": (bool,),
+    }
+    if manifest["version"] >= SCOPED_TAGS_VERSION:
+        tag_schema.update(
+            video_eligible=(bool,),
+            species_individual_eligible=(bool,),
+            distance_individual_eligible=(bool,),
+        )
     tags = _records(
         context["tags"],
-        {
-            "key": TEXT,
-            "name_en": TEXT,
-            "name_fr": OPTIONAL_TEXT,
-            "color": OPTIONAL_TEXT,
-            "icon": OPTIONAL_TEXT,
-            "is_custom": (bool,),
-            "individual_eligible": (bool,),
-        },
+        tag_schema,
         "key",
     )
     if not _strings(context["project_species"]) <= species.keys():
@@ -282,19 +291,22 @@ def _validate_snapshot(manifest, context, work):
                     "labeled_at": OPTIONAL_TEXT,
                 },
             )
+        observation_schema = {
+            "observation_uuid": TEXT,
+            "species": OPTIONAL_TEXT,
+            "count": (int, _NULL),
+            "start_sec": NUMBER,
+            "end_sec": OPTIONAL_NUMBER,
+            "labeled_by": OPTIONAL_TEXT,
+            "labeled_at": OPTIONAL_TEXT,
+            "updated_at": TEXT,
+            "behaviors": (list,),
+        }
+        if manifest["version"] >= SCOPED_TAGS_VERSION:
+            observation_schema["individual_tags"] = (list,)
         observations = _records(
             unit["observations"],
-            {
-                "observation_uuid": TEXT,
-                "species": OPTIONAL_TEXT,
-                "count": (int, _NULL),
-                "start_sec": NUMBER,
-                "end_sec": OPTIONAL_NUMBER,
-                "labeled_by": OPTIONAL_TEXT,
-                "labeled_at": OPTIONAL_TEXT,
-                "updated_at": TEXT,
-                "behaviors": (list,),
-            },
+            observation_schema,
             "observation_uuid",
         )
         for row in observations.values():
@@ -302,6 +314,22 @@ def _validate_snapshot(manifest, context, work):
                 raise ValueError("Unknown observation species")
             if not _strings(row["behaviors"]) <= behaviors.keys():
                 raise ValueError("Unknown observation behavior")
+            if manifest["version"] >= SCOPED_TAGS_VERSION:
+                individual_tags = _records(
+                    row["individual_tags"],
+                    {"key": TEXT, "tagged_by": OPTIONAL_TEXT, "tagged_at": TEXT},
+                    "key",
+                )
+                for tag in individual_tags.values():
+                    if (
+                        tag["key"] not in tags
+                        or not tags[tag["key"]]["species_individual_eligible"]
+                    ):
+                        raise ValueError("Tag is not available for Species individuals")
+                    try:
+                        datetime.fromisoformat(tag["tagged_at"])
+                    except (ValueError, TypeError) as exc:
+                        raise ValueError("Invalid Species individual tag timestamp") from exc
             if (
                 row["start_sec"] < 0
                 or (row["end_sec"] is not None and row["end_sec"] < row["start_sec"])

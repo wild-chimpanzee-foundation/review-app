@@ -37,13 +37,17 @@ sqlite3.register_adapter(datetime, lambda val: val.isoformat())
 sqlite3.register_adapter(date, lambda val: val.isoformat())
 
 
-def restore_local_database(backup_path: Path) -> LocalDataProvider:
+def restore_local_database(
+    backup_path: Path, *, data_dir: Path | None = None
+) -> LocalDataProvider:
     """Restore with no live provider connections and return the verified provider."""
     return restore_backup(
         backup_path,
         len(MIGRATIONS),
-        reopen=LocalDataProvider,
+        reopen=lambda: LocalDataProvider(data_dir=data_dir),
         close=lambda provider: provider.engine.dispose(),
+        db_path=(data_dir / DEFAULT_DB_FILENAME) if data_dir else None,
+        backup_dir=(data_dir / "backups") if data_dir else None,
     )
 
 
@@ -64,8 +68,8 @@ class LocalDataProvider(
 ):
     """SQLite-backed local data provider for manual review + constrained model imports."""
 
-    def __init__(self) -> None:
-        self.db_dir = get_user_data_dir()
+    def __init__(self, *, data_dir: Path | None = None) -> None:
+        self.db_dir = data_dir if data_dir is not None else get_user_data_dir()
         self.db_dir.mkdir(parents=True, exist_ok=True)
 
         self._consensus_min_probability: float = 0.0
@@ -130,7 +134,7 @@ class LocalDataProvider(
                     raise RestoreCopyError("Active database connections did not drain")
                 time.sleep(0.05)
             self.engine.dispose()
-            return restore_local_database(backup_path)
+            return restore_local_database(backup_path, data_dir=self.db_dir)
         except RestoreRecoveryError:
             # Keep the provider offline until startup can recover the pending copy.
             raise

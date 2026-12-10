@@ -1,10 +1,8 @@
-"""Regenerate tests/fixtures/schema_snapshot.sql from the current models + migrations.
+"""Print the schema of a fresh database using the current models and migrations.
 
-The snapshot is the schema of a fresh database (create_all + version stamp).
-tests/test_schema_parity.py loads it, applies any pending migrations, and checks
-the result matches a fresh create_all() database. Regenerate with:
+Save the output separately from the published v22 upgrade fixture:
 
-    uv run python scripts/dump_schema_snapshot.py
+    uv run python scripts/dump_schema_snapshot.py > /tmp/current-schema.sql
 """
 
 from __future__ import annotations
@@ -16,8 +14,6 @@ from pathlib import Path
 from review_app.backend.db.migrations import MIGRATIONS, run_migrations
 from review_app.backend.db.models import Base
 from sqlalchemy import create_engine
-
-SNAPSHOT_PATH = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "schema_snapshot.sql"
 
 
 def main() -> None:
@@ -38,17 +34,16 @@ def main() -> None:
         finally:
             con.close()
 
-    statements = [row[0].strip() + ";" for row in rows]
+    statements = [
+        "\n".join(line.rstrip() for line in row[0].strip().splitlines()) + ";" for row in rows
+    ]
     statements.append(f"INSERT INTO _schema_version VALUES ({len(MIGRATIONS)});")
     header = (
-        "-- Schema snapshot used by tests/test_schema_parity.py.\n"
         "-- Generated from models.py create_all() at schema version "
         f"{len(MIGRATIONS)}.\n"
         "-- Regenerate with: uv run python scripts/dump_schema_snapshot.py\n\n"
     )
-    SNAPSHOT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    SNAPSHOT_PATH.write_text(header + "\n\n".join(statements) + "\n")
-    print(f"Wrote {SNAPSHOT_PATH} (schema version {len(MIGRATIONS)})")
+    print(header + "\n\n".join(statements))
 
 
 if __name__ == "__main__":

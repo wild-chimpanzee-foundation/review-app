@@ -1,0 +1,74 @@
+.toast-stack {
+  position: fixed;
+  inset: auto auto calc(16px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  width: min(390px, calc(100vw - 24px));
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.toast-stack:popover-open {
+  display: grid;
+  gap: 8px;
+}
+
+.toast-stack::backdrop {
+  background: transparent;
+  pointer-events: none;
+}
+
+.toast-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.toast {
+  --toast-accent: #2164ce;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid var(--toast-accent);
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: 0 4px 16px #0f172a30;
+  pointer-events: auto;
+}
+
+.toast[data-type="success"] { --toast-accent: #157747; }
+.toast[data-type="warning"] { --toast-accent: #946000; }
+.toast[data-type="error"] { --toast-accent: #b32d25; }
+body[data-theme="dark"] .toast { --toast-accent: #8ab9ff; }
+body[data-theme="dark"] .toast[data-type="success"] { --toast-accent: #75d6a5; }
+body[data-theme="dark"] .toast[data-type="warning"] { --toast-accent: #f1bd62; }
+body[data-theme="dark"] .toast[data-type="error"] { --toast-accent: #ff9a90; }
+
+.toast > svg { margin-block-start: 6px; color: var(--toast-accent); }
+.toast svg { width: 18px; height: 18px; }
+.toast-message {
+  padding-block: 4px;
+  max-height: min(9rem, 14dvh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.toast .toast-dismiss {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  color: var(--ink);
+}

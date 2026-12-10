@@ -6,6 +6,8 @@ inventory's opaque IDs are preserved and all writes still require explicit revie
 
 import re
 from collections import Counter
+from difflib import SequenceMatcher
+from itertools import zip_longest
 from pathlib import PurePosixPath
 
 from review_app.backend.path_matching import normalize_path_str
@@ -13,6 +15,34 @@ from review_app.backend.path_matching import normalize_path_str
 _FULL_CAMERA = re.compile(r"^(\d+)[\s_-]+cam[\s_-]*(\d+)(?:$|[\s_-])", re.IGNORECASE)
 _CAMERA = re.compile(r"\bcam[\s_-]*(\d+)", re.IGNORECASE)
 _TRANSECT = re.compile(r"t[\s_-]*(\d+)", re.IGNORECASE)
+_PATH_TOKENS = re.compile(r"[^\W\d_]+|\d+|[\W_]+")
+
+
+def _compare_names(source, target):
+    if source is None or target is None:
+        return [
+            [{"text": "—" if name is None else name, "changed": None if name is None else True}]
+            for name in (source, target)
+        ]
+    left, right = _PATH_TOKENS.findall(source), _PATH_TOKENS.findall(target)
+    segments = [[], []]
+    for tag, i, j, k, m in SequenceMatcher(None, left, right, autojunk=False).get_opcodes():
+        if i != j:
+            segments[0].append({"text": "".join(left[i:j]), "changed": tag != "equal"})
+        if k != m:
+            segments[1].append({"text": "".join(right[k:m]), "changed": tag != "equal"})
+    return segments
+
+
+def compare_folder_paths(source_folder, target_folder):
+    """Align corresponding directory levels and mark changed segments within each name."""
+    source = PurePosixPath(normalize_path_str(source_folder)).parts or (".",)
+    target = PurePosixPath(normalize_path_str(target_folder)).parts or (".",)
+    return [
+        _compare_names(left, right)
+        for _, i, j, k, m in SequenceMatcher(None, source, target, autojunk=False).get_opcodes()
+        for left, right in zip_longest(source[i:j], target[k:m])
+    ]
 
 
 def group_deployment_folders(videos, links, *, ordinary=None):

@@ -18,6 +18,7 @@ from review_app.backend.annotation_package.archive import (
     DISTANCE_SETTINGS_VERSION,
     FOLDER_REVIEW_VERSION,
     RETIRED_REFERENCE_VERSION,
+    SCOPED_TAGS_VERSION,
 )
 from review_app.backend.annotation_package.scope import id_selection
 from review_app.backend.db.models import (
@@ -438,7 +439,7 @@ def validate(manifest, context, work):
         "imports",
         "species_work",
     }
-    if manifest["version"] == DISTANCE_SETTINGS_VERSION:
+    if manifest["version"] in {DISTANCE_SETTINGS_VERSION, SCOPED_TAGS_VERSION}:
         fields.add("requirements")
     if not isinstance(deps, dict) or deps.keys() != fields:
         raise ValueError("Invalid Distance dependencies")
@@ -461,6 +462,7 @@ def validate(manifest, context, work):
                     RETIRED_REFERENCE_VERSION,
                     FOLDER_REVIEW_VERSION,
                     DISTANCE_SETTINGS_VERSION,
+                    SCOPED_TAGS_VERSION,
                 }
                 or frame["retired"] is not True
             ):

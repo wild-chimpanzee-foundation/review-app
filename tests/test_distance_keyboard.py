@@ -27,6 +27,7 @@ def test_enter_opens_clock_setup_until_aligned_then_confirms_and_a_only_adds():
         let handler, settings, clicked, prevented;
         global.window = {addEventListener(type, callback) {handler = callback;}};
         global.document = {querySelector(selector) {
+            if (selector === '.distance-workspace') return settings.unmounted ? null : {};
             if (selector.includes('data-distance-clock-dialog')) return null;
             if (selector.startsWith('.q-dialog')) return settings.dialog ? {} : null;
             const action = selector.match(/data-distance-action="([^"]+)"/)[1];
@@ -42,6 +43,7 @@ def test_enter_opens_clock_setup_until_aligned_then_confirms_and_a_only_adds():
             ['Enter', {}], ['Enter', {railOnly:true}], ['Enter', {verified:true}],
             ['A', {verified:true}], ['a', {}], ['A', {}],
             ['Enter', {editable:true}], ['Enter', {dialog:true}], ['Enter', {disabled:true}],
+            ['Enter', {verified:true, unmounted:true}],
         ];
         const result = cases.map(([key, flags]) => {
             settings = flags; clicked = null; prevented = false;
@@ -62,6 +64,7 @@ def test_enter_opens_clock_setup_until_aligned_then_confirms_and_a_only_adds():
         [None, False],
         [None, False],
         [None, True],
+        [None, False],
     ]
 
 
@@ -72,6 +75,7 @@ def test_enter_confirms_behavior_prompt_without_routing_background_actions():
         let handler, flags, clicked, prevented;
         global.window = {addEventListener(type, callback) {handler = callback;}};
         global.document = {querySelector(selector) {
+            if (selector === '.distance-workspace') return {};
             if (selector.includes('data-distance-clock-dialog')) return null;
             if (!selector.startsWith('.q-dialog')) throw Error('Background action');
             return {
@@ -119,6 +123,7 @@ def test_behavior_arrows_move_focus_and_leave_space_escape_and_tab_native():
         global.document = {
             activeElement: options[1],
             querySelector(selector) {
+                if (selector === '.distance-workspace') return {};
                 if (selector.includes('data-distance-clock-dialog')) return null;
                 if (selector.startsWith('.q-dialog')) return dialog;
                 throw Error('Background action');
@@ -235,6 +240,7 @@ def test_ctrl_enter_applies_to_end_without_bypassing_shortcut_guards():
         let handler, settings, clicked, prevented, stopped;
         global.window = {addEventListener(type, callback) {handler = callback;}};
         global.document = {querySelector(selector) {
+            if (selector === '.distance-workspace') return {};
             if (selector.includes('data-distance-clock-dialog')) return settings.clock ? {} : null;
             if (selector.startsWith('.q-dialog')) return settings.dialog ? {} : null;
             const action = selector.match(/data-distance-action="([^"]+)"/)[1];
@@ -275,6 +281,7 @@ def test_arrow_keys_capture_navigation_and_preserve_fields_dialogs_and_shift_see
         global.window = {addEventListener(type, callback, config) {handler = callback; options = config;}};
         global.emitEvent = (name, args) => {emitted = [name, args.direction];};
         global.document = {querySelector(selector) {
+            if (selector === '.distance-workspace') return {};
             if (selector.includes('data-distance-clock-dialog')) {
                 return settings.clock ? {querySelector(actionSelector) {
                     const step = actionSelector.match(/data-distance-clock-step="(-?\\d+)"/);
@@ -345,6 +352,7 @@ def test_r_replays_current_sample_without_resetting_filters_and_respects_guards(
         let handler, flags, clicked, prevented, stopped;
         global.window = {addEventListener(type, callback) {handler = callback;}};
         global.document = {querySelector(selector) {
+            if (selector === '.distance-workspace') return {};
             if (selector.includes('data-distance-clock-dialog')) return null;
             if (selector.startsWith('.q-dialog')) return flags.dialog ? {} : null;
             if (selector !== '[data-distance-action="replay"]') throw Error('Wrong action');
@@ -387,7 +395,7 @@ def test_individual_keys_dispatch_card_selection_and_respect_navigation_guards()
         global.window = {addEventListener(type, callback) {handler = callback;}};
         global.document = {
             querySelectorAll() {return cards;},
-            querySelector(selector) {return settings.dialog ? {} : null;},
+            querySelector(selector) {return selector === '.distance-workspace' || settings.dialog ? {} : null;},
         };
         function card(active, disabled=false) {
             const button = {disabled, click() {clicked = cards.indexOf(thisCard);}};
@@ -454,6 +462,7 @@ def test_clock_dialog_shortcuts_are_scoped_and_keep_editable_and_busy_guards():
         let handler, clicked, prevented, settings;
         global.window = {addEventListener(type, callback) {handler = callback;}};
         global.document = {querySelector(selector) {
+            if (selector === '.distance-workspace') return {};
             if (selector.includes('data-distance-clock-dialog')) {
                 return settings.clock ? {querySelector(actionSelector) {
                     const step = actionSelector.match(/data-distance-clock-step="(-?\\d+)"/);

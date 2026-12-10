@@ -170,7 +170,24 @@ class TestCreateBackup:
         with patch("review_app.backend.db.backup.create_backup") as create:
             assert backup_if_stale(reason="pre_update", compress="sync") is True
 
-        create.assert_called_once_with(reason="pre_update", compress="sync")
+        create.assert_called_once_with(
+            reason="pre_update",
+            compress="sync",
+            db_path=workspace["db_path"],
+            backup_dir=workspace["backup_dir"],
+        )
+
+    def test_backup_if_stale_uses_the_selected_workspace(self, workspace, tmp_path):
+        from review_app.backend.db.backup import backup_if_stale
+
+        preview = tmp_path / "preview"
+        preview.mkdir()
+        db_path = preview / "review_data.db"
+        db_path.write_bytes(workspace["db_path"].read_bytes())
+
+        assert backup_if_stale(reason="shutdown", compress="sync", data_dir=preview)
+        assert len(list_backups(preview / "backups")) == 1
+        assert list_backups(workspace["backup_dir"]) == []
 
     def test_backup_if_stale_can_propagate_backup_errors(self, workspace):
         from review_app.backend.db.backup import backup_if_stale
@@ -588,6 +605,29 @@ os._exit(0)
 
         assert not Path(str(workspace["db_path"]) + "-wal").exists()
         assert not Path(str(workspace["db_path"]) + "-shm").exists()
+
+    def test_failed_restore_rolls_back_the_selected_workspace(self, workspace, tmp_path):
+        candidate = create_backup(reason="test")
+        preview = tmp_path / "preview"
+        preview.mkdir()
+        db_path = preview / "review_data.db"
+        db_path.write_bytes(workspace["db_path"].read_bytes())
+        with closing(sqlite3.connect(db_path)) as connection, connection:
+            connection.execute("UPDATE test_table SET name = 'preview original'")
+
+        def fail_reopen():
+            raise RuntimeError("reopen failed")
+
+        with pytest.raises(RuntimeError, match="reopen failed"):
+            restore_backup(candidate, None, reopen=fail_reopen, db_path=db_path)
+
+        assert not db_path.with_suffix(".db.rollback").exists()
+        with closing(sqlite3.connect(db_path)) as connection:
+            assert connection.execute("SELECT name FROM test_table").fetchone() == (
+                "preview original",
+            )
+        with closing(sqlite3.connect(workspace["db_path"])) as connection:
+            assert connection.execute("SELECT name FROM test_table").fetchone() == ("hello",)
 
     def test_keeps_live_records_on_swap_failure(self, workspace, monkeypatch):
         """If replacement fails, the original database remains readable."""

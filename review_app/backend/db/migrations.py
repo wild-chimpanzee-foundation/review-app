@@ -1307,6 +1307,180 @@ def _migration_v25(conn: Connection) -> None:
     """)
 
 
+def _migration_v26(conn: Connection) -> None:
+    """Add shared-server credentials and legacy annotator identity mapping."""
+    _add_column_if_missing(conn, "annotators", "display_name", "TEXT")
+    _add_column_if_missing(conn, "annotators", "username", "TEXT")
+    _add_column_if_missing(conn, "annotators", "password_hash", "TEXT")
+    _add_column_if_missing(conn, "annotators", "role", "TEXT NOT NULL DEFAULT 'annotator'")
+    _add_column_if_missing(conn, "annotators", "disabled", "BOOLEAN NOT NULL DEFAULT 0")
+    conn.exec_driver_sql(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_annotators_username "
+        "ON annotators(username) WHERE username IS NOT NULL"
+    )
+    conn.exec_driver_sql("""
+        CREATE TABLE IF NOT EXISTS legacy_annotator_aliases (
+            legacy_id TEXT NOT NULL PRIMARY KEY,
+            annotator_name TEXT NOT NULL REFERENCES annotators(name) ON DELETE CASCADE
+        )
+    """)
+    conn.exec_driver_sql(
+        "CREATE INDEX IF NOT EXISTS idx_legacy_annotator_aliases_annotator "
+        "ON legacy_annotator_aliases(annotator_name)"
+    )
+    conn.exec_driver_sql("""
+        CREATE TABLE IF NOT EXISTS annotator_project_access (
+            annotator_name TEXT NOT NULL REFERENCES annotators(name) ON DELETE CASCADE,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            PRIMARY KEY (annotator_name, project_id)
+        )
+    """)
+    conn.exec_driver_sql("""
+        CREATE TABLE IF NOT EXISTS browser_sessions (
+            token_hash TEXT NOT NULL PRIMARY KEY,
+            annotator_name TEXT NOT NULL REFERENCES annotators(name) ON DELETE CASCADE,
+            created_at DATETIME NOT NULL,
+            expires_at DATETIME NOT NULL
+        )
+    """)
+    conn.exec_driver_sql(
+        "CREATE INDEX IF NOT EXISTS idx_browser_sessions_annotator "
+        "ON browser_sessions(annotator_name)"
+    )
+    conn.exec_driver_sql(
+        "CREATE INDEX IF NOT EXISTS idx_browser_sessions_expiry ON browser_sessions(expires_at)"
+    )
+    conn.exec_driver_sql("""
+        CREATE TABLE IF NOT EXISTS annotator_setup_codes (
+            code_hash TEXT NOT NULL PRIMARY KEY,
+            annotator_name TEXT NOT NULL REFERENCES annotators(name) ON DELETE CASCADE,
+            expires_at DATETIME NOT NULL
+        )
+    """)
+    conn.exec_driver_sql(
+        "CREATE INDEX IF NOT EXISTS idx_annotator_setup_codes_annotator "
+        "ON annotator_setup_codes(annotator_name)"
+    )
+    # Older databases may have author strings without a corresponding registry row.
+    # Materialize those IDs so admins can discover and map every legacy identity.
+    author_columns = (
+        ("video_labels", "labeled_by"),
+        ("individual_observations", "labeled_by"),
+        ("video_tags", "tagged_by"),
+        ("distance_individuals", "labeled_by"),
+        ("distance_individuals", "completed_by"),
+        ("distance_review_tasks", "verified_by"),
+        ("distance_review_tasks", "completed_by"),
+        ("distance_review_progress", "annotator_name"),
+        ("distance_samples", "labeled_by"),
+    )
+    tables = set(inspect(conn).get_table_names())
+    for table, column in author_columns:
+        if table not in tables:
+            continue
+        columns = {row[1] for row in conn.exec_driver_sql(f'PRAGMA table_info("{table}")')}
+        if column in columns:
+            conn.exec_driver_sql(f"""
+                INSERT OR IGNORE INTO annotators (name, created_at)
+                SELECT DISTINCT "{column}", CURRENT_TIMESTAMP FROM "{table}"
+                WHERE "{column}" IS NOT NULL AND trim("{column}") <> ''
+            """)
+
+
+def _migration_v27(conn: Connection) -> None:
+    """Split tag availability into video, Species-individual, and Distance-individual scopes."""
+    _add_column_if_missing(conn, "tags", "video_eligible", "BOOLEAN NOT NULL DEFAULT 1")
+    _add_column_if_missing(
+        conn, "tags", "species_individual_eligible", "BOOLEAN NOT NULL DEFAULT 0"
+    )
+    _add_column_if_missing(
+        conn, "tags", "distance_individual_eligible", "BOOLEAN NOT NULL DEFAULT 0"
+    )
+    conn.execute(
+        text(
+            "UPDATE tags SET species_individual_eligible = individual_eligible, "
+            "distance_individual_eligible = individual_eligible"
+        )
+    )
+
+
+def _migration_v28(conn: Connection) -> None:
+    """Store scoped tags assigned to Species observations."""
+    conn.execute(
+        text(
+            "CREATE TABLE IF NOT EXISTS species_observation_tags ("
+            "video_id VARCHAR NOT NULL, observation_id INTEGER NOT NULL, "
+            "tag_id VARCHAR NOT NULL REFERENCES tags(id) ON DELETE CASCADE, "
+            "tagged_by VARCHAR, tagged_at DATETIME NOT NULL, "
+            "PRIMARY KEY (video_id, observation_id, tag_id), "
+            "FOREIGN KEY(video_id, observation_id) REFERENCES "
+            "individual_observations(video_id, id) ON DELETE CASCADE)"
+        )
+    )
+    conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS idx_species_observation_tags_video "
+            "ON species_observation_tags(video_id, observation_id)"
+        )
+    )
+    # Restore the shared built-in catalog for existing databases as well as fresh projects.
+    import uuid
+
+    builtins = [
+        ("fire", "Fire", "Feu", "deep-orange", "local_fire_department"),
+        ("nice_video", "Nice Video", "Belle vidéo", "amber", "thumb_up"),
+        ("funny", "Funny", "Drôle", "purple", "sentiment_very_satisfied"),
+        ("incorrect_time", "Incorrect Time", "Heure incorrecte", "orange", "schedule"),
+        ("incorrect_date", "Incorrect Date", "Date incorrecte", "orange", "event_busy"),
+        ("rain", "Rain", "Pluie", "blue", "water_drop"),
+        ("wind", "Wind", "Vent", "teal", "air"),
+        ("blurry", "Blurry", "Flou", "grey", "blur_on"),
+        ("backlight", "Backlight", "Contre-jour", "yellow", "wb_sunny"),
+        ("injured", "Injured", "Animal blessé", "red", "healing"),
+        ("disease", "Disease", "Animal malade", "deep-orange", "sick"),
+        ("reference_video", "Reference Video", "Vidéo de référence", "indigo", "bookmark"),
+        ("cam_too_high", "Cam Too High", "Cam trop haute", "brown", "arrow_upward"),
+        ("cam_too_low", "Cam Too Low", "Cam trop basse", "brown", "arrow_downward"),
+        (
+            "cam_displaced_by_animal",
+            "Cam Displaced by Animal",
+            "Cam déplacée par animal",
+            "brown",
+            "pets",
+        ),
+        (
+            "cam_displaced_by_human",
+            "Cam Displaced by Human",
+            "Cam déplacée par humain",
+            "brown",
+            "person",
+        ),
+        ("cam_on_ground", "Cam on Ground", "Cam au sol", "brown", "landscape"),
+        ("different_view_angle", "Different View Angle", "Angle de vue différent", "cyan", "360"),
+        ("branch_leaf", "Branch/Leaf", "Branche/Feuille", "green", "eco"),
+        ("vegetation_growth", "Vegetation Growth", "Croissance végétation", "green", "grass"),
+    ]
+    for key, name_en, name_fr, color, icon in builtins:
+        individual = key in {"injured", "disease"}
+        conn.execute(
+            text(
+                "INSERT OR IGNORE INTO tags (id, key, name_en, name_fr, color, icon, is_custom, "
+                "individual_eligible, video_eligible, species_individual_eligible, "
+                "distance_individual_eligible) VALUES (:id, :key, :name_en, :name_fr, :color, "
+                ":icon, 0, :individual, 1, :individual, :individual)"
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "key": key,
+                "name_en": name_en,
+                "name_fr": name_fr,
+                "color": color,
+                "icon": icon,
+                "individual": individual,
+            },
+        )
+
+
 MIGRATIONS: list[tuple[int, str | list[str] | Callable]] = [
     (1, "ALTER TABLE video_labels ADD COLUMN review_later INTEGER DEFAULT 0"),
     (
@@ -1449,6 +1623,9 @@ MIGRATIONS: list[tuple[int, str | list[str] | Callable]] = [
     (23, _migration_v23),
     (24, _migration_v24),
     (25, _migration_v25),
+    (26, _migration_v26),
+    (27, _migration_v27),
+    (28, _migration_v28),
 ]
 
 
@@ -1512,9 +1689,11 @@ def _existing_version(conn: Connection, stamped: int | None) -> int:
                 f"Review App schema v{stamped} has an incompatible layout"
             )
         return stamped
-    if stamped in {23, 24}:
-        # These layouts are checked after their migrations. Version 24 no
-        # longer has the legacy observation-level project_id checked below.
+    if stamped in {23, 24, 25, 26}:
+        # These layouts are checked after their migrations. Version 24 and later
+        # no longer have the legacy observation-level project_id checked below.
+        # Keep the previous latest version here when newer migrations are added,
+        # so databases stamped by the prior release can advance to the new schema.
         return stamped
     if stamped is None and _has_current_schema(conn):
         return len(MIGRATIONS)

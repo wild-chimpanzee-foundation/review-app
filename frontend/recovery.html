@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Database recovery · Video Annotation</title>
+</head>
+<body>
+  <main class="project-setup-page">
+    <h1>Could not open the database</h1>
+    <p>Restore a backup or start with an empty database. See <code>app.log</code> in the workspace for the startup error.</p>
+    <section class="setup-card" aria-labelledby="restore-heading">
+      <h2 id="restore-heading">Restore a backup</h2>
+      <p>The existing database is preserved in the workspace backups before it is replaced.</p>
+      <div id="recovery-backups" class="project-list"></div>
+      <label>Upload a database backup (.db or .db.gz)
+        <input id="recovery-upload" type="file" accept=".db,.db.gz,application/gzip,application/octet-stream">
+      </label>
+    </section>
+    <section class="setup-card" aria-labelledby="fresh-heading">
+      <h2 id="fresh-heading">Start fresh</h2>
+      <p>Open an empty database. Projects and annotations from the current database will only be available in its safety copy.</p>
+      <button id="recovery-reset" type="button">Start with an empty database</button>
+    </section>
+  </main>
+  <script type="module" src="/src/recovery.ts"></script>
+</body>
+</html>

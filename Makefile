@@ -1,4 +1,4 @@
-.PHONY: test coverage lint format run dev build ci changelog bump release docs docs-build docs-screenshots
+.PHONY: test coverage lint format run dev build build-browser ci changelog bump release docs docs-build docs-screenshots compare-ui
 
 ci:
 	uv run ruff check review_app/ tests/
@@ -26,6 +26,11 @@ dev:
 build:
 	uv run pyinstaller video_annotation.spec --clean --noconfirm
 
+build-browser:
+	pnpm --dir frontend install --frozen-lockfile
+	pnpm --dir frontend run build --outDir ../build/browser-frontend --emptyOutDir
+	uv run pyinstaller video_annotation.spec --workpath build/browser-desktop --clean --noconfirm -- --browser
+
 changelog:
 	uvx git-cliff --unreleased
 
@@ -46,6 +51,11 @@ docs-build:
 # chromedriver on PATH. The real user data dir is never touched.
 docs-screenshots:
 	bash scripts/screenshots/capture.sh
+
+# Launch NiceGUI and the TypeScript rewrite against isolated copies of the same DB,
+# then capture side-by-side screenshots for their overlapping workflows.
+compare-ui:
+	uv run --with selenium --with pillow python scripts/screenshots/compare.py $(COMPARE_UI_ARGS)
 
 release:
 	$(eval VERSION ?= $(shell uvx git-cliff --bumped-version 2>/dev/null | sed 's/^v//'))

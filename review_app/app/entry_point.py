@@ -593,7 +593,7 @@ class GUI:
 
         ui.timer(0.1, do_sync, once=True)
 
-    def start(self, dev_mode=False, port=8000, host="127.0.0.1"):
+    def start(self, dev_mode=False, port=8000, host="127.0.0.1", *, show_browser=True):
         from nicegui import app, ui
 
         from review_app.app.config import get_user_data_dir as _get_udd
@@ -744,7 +744,7 @@ class GUI:
             title="Video Annotation",
             host=host,
             port=port,
-            show=True,
+            show=show_browser,
             reload=dev_mode,
             storage_secret=storage_secret,
             session_middleware_kwargs={"max_age": 90 * 24 * 60 * 60},
@@ -766,6 +766,9 @@ if __name__ in {"__main__", "__mp_main__"}:
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--dev", action="store_true", help="Enable dev mode with auto-reload")
+    parser.add_argument(
+        "--no-browser", action="store_true", help="Start the server without opening a browser"
+    )
     parser.add_argument("--port", type=int, default=8000, help="Port to run the application on")
     parser.add_argument(
         "--host", default="127.0.0.1", help="Host to bind to (use 0.0.0.0 for network access)"
@@ -776,7 +779,9 @@ if __name__ in {"__main__", "__mp_main__"}:
     try:
         if __name__ == "__main__":
             _check_port(args.port)
-        gui.start(dev_mode=args.dev, port=args.port, host=args.host)
+        gui.start(
+            dev_mode=args.dev, port=args.port, host=args.host, show_browser=not args.no_browser
+        )
     except KeyboardInterrupt:
         pass
     except OSError as exc:

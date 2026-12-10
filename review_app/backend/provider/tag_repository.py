@@ -35,8 +35,9 @@ class TagMixin(ProviderBase):
                 conn.execute(
                     text(
                         "INSERT OR IGNORE INTO tags "
-                        "(id, key, name_en, name_fr, color, icon, is_custom) "
-                        "VALUES (:id, :key, :name_en, :name_fr, :color, :icon, 0)"
+                        "(id, key, name_en, name_fr, color, icon, is_custom, video_eligible, "
+                        "species_individual_eligible, distance_individual_eligible) "
+                        "VALUES (:id, :key, :name_en, :name_fr, :color, :icon, 0, 1, :species, :distance)"
                     ),
                     {
                         "id": str(uuid.uuid4()),
@@ -45,6 +46,8 @@ class TagMixin(ProviderBase):
                         "name_fr": name_fr,
                         "color": color,
                         "icon": icon,
+                        "species": key in {"injured", "disease"},
+                        "distance": key in {"injured", "disease"},
                     },
                 )
             conn.execute(
@@ -67,7 +70,8 @@ class TagMixin(ProviderBase):
             rows = conn.execute(
                 text(
                     "SELECT id, key, name_en, name_fr, color, icon, is_custom, "
-                    "individual_eligible FROM tags ORDER BY is_custom, key"
+                    "individual_eligible, video_eligible, species_individual_eligible, "
+                    "distance_individual_eligible FROM tags ORDER BY is_custom, key"
                 )
             ).fetchall()
         return [
@@ -79,7 +83,10 @@ class TagMixin(ProviderBase):
                 "color": r[4],
                 "icon": r[5],
                 "is_custom": bool(r[6]),
-                "individual_eligible": bool(r[7]),
+                "individual_eligible": bool(r[9] or r[10]),
+                "video_eligible": bool(r[8]),
+                "species_individual_eligible": bool(r[9]),
+                "distance_individual_eligible": bool(r[10]),
             }
             for r in rows
         ]
@@ -101,7 +108,7 @@ class TagMixin(ProviderBase):
         now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
         with self.engine.begin() as conn:
             tag_row = conn.execute(
-                text("SELECT id FROM tags WHERE key = :k"), {"k": tag_key}
+                text("SELECT id, video_eligible FROM tags WHERE key = :k"), {"k": tag_key}
             ).fetchone()
             if tag_row is None:
                 raise ValueError(f"Unknown tag key: {tag_key!r}")
@@ -118,6 +125,8 @@ class TagMixin(ProviderBase):
                 logger.debug("Removed tag %s from video %s", tag_key, video_id)
                 return False
             else:
+                if not tag_row[1]:
+                    raise ValueError(f"Tag is not available for videos: {tag_key!r}")
                 conn.execute(
                     text(
                         "INSERT INTO video_tags (video_id, tag_id, tagged_by, tagged_at) "
@@ -129,12 +138,44 @@ class TagMixin(ProviderBase):
                 return True
 
     def create_custom_tag(
-        self, name_en: str = "", color: str | None = None, name_fr: str | None = None
+        self,
+        name_en: str = "",
+        color: str | None = None,
+        name_fr: str | None = None,
+        *,
+        icon: str | None = None,
+        video_eligible: bool = True,
+        species_individual_eligible: bool = False,
+        distance_individual_eligible: bool = False,
     ) -> str:
         """Create a custom tag if it doesn't exist yet. Returns the tag key."""
         key = custom_tag_key(name_en, name_fr)
+        if not (video_eligible or species_individual_eligible or distance_individual_eligible):
+            raise ValueError("A custom tag must be available in at least one scope")
         with self.engine.begin() as conn:
-            self._insert_custom_tag(conn, key, name_en, color, name_fr)
+            conn.execute(
+                text(
+                    "INSERT INTO tags (id, key, name_en, name_fr, color, icon, is_custom, "
+                    "individual_eligible, video_eligible, species_individual_eligible, "
+                    "distance_individual_eligible) "
+                    "VALUES (:id, :key, :name_en, :name_fr, :color, :icon, 1, :individual, "
+                    ":video, :species, :distance) ON CONFLICT(key) DO NOTHING"
+                ),
+                {
+                    "id": str(uuid.uuid4()),
+                    "key": key,
+                    "name_en": name_en.strip() or None,
+                    "name_fr": (name_fr or "").strip() or None,
+                    "color": color,
+                    "icon": (icon or "").strip() or None,
+                    "individual": bool(
+                        species_individual_eligible or distance_individual_eligible
+                    ),
+                    "video": bool(video_eligible),
+                    "species": bool(species_individual_eligible),
+                    "distance": bool(distance_individual_eligible),
+                },
+            )
         return key
 
     @staticmethod
@@ -147,8 +188,9 @@ class TagMixin(ProviderBase):
     ) -> None:
         result = conn.execute(
             text(
-                "INSERT INTO tags (id, key, name_en, name_fr, color, is_custom, individual_eligible) "
-                "VALUES (:id, :key, :name_en, :name_fr, :color, 1, 0) "
+                "INSERT INTO tags (id, key, name_en, name_fr, color, is_custom, individual_eligible, "
+                "video_eligible, species_individual_eligible, distance_individual_eligible) "
+                "VALUES (:id, :key, :name_en, :name_fr, :color, 1, 0, 1, 0, 0) "
                 "ON CONFLICT(key) DO NOTHING"
             ),
             {
@@ -181,14 +223,44 @@ class TagMixin(ProviderBase):
             )
 
     def set_tag_individual_eligibility(self, key: str, eligible: bool) -> None:
-        """Manage whether a custom tag is available for new individual assignments."""
+        """Set both individual scopes for older callers and package formats."""
         with self.engine.begin() as conn:
             result = conn.execute(
                 text(
-                    "UPDATE tags SET individual_eligible = :eligible "
+                    "UPDATE tags SET individual_eligible = :eligible, "
+                    "species_individual_eligible = :eligible, "
+                    "distance_individual_eligible = :eligible "
                     "WHERE key = :key AND is_custom = 1"
                 ),
                 {"eligible": bool(eligible), "key": key},
+            )
+            if not result.rowcount:
+                raise ValueError("Custom tag not found")
+
+    def set_tag_scopes(
+        self,
+        key: str,
+        *,
+        video_eligible: bool,
+        species_individual_eligible: bool,
+        distance_individual_eligible: bool,
+    ) -> None:
+        """Set the independent review scopes available for a custom tag."""
+        with self.engine.begin() as conn:
+            result = conn.execute(
+                text(
+                    "UPDATE tags SET video_eligible = :video, "
+                    "species_individual_eligible = :species, "
+                    "distance_individual_eligible = :distance, "
+                    "individual_eligible = (:species OR :distance) "
+                    "WHERE key = :key AND is_custom = 1"
+                ),
+                {
+                    "key": key,
+                    "video": bool(video_eligible),
+                    "species": bool(species_individual_eligible),
+                    "distance": bool(distance_individual_eligible),
+                },
             )
             if not result.rowcount:
                 raise ValueError("Custom tag not found")
@@ -304,7 +376,18 @@ class TagMixin(ProviderBase):
         tags = [t for t in self.get_all_tags() if t["is_custom"]]
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow(["key", "name_en", "name_fr", "color", "icon", "individual_eligible"])
+        writer.writerow(
+            [
+                "key",
+                "name_en",
+                "name_fr",
+                "color",
+                "icon",
+                "video_eligible",
+                "species_individual_eligible",
+                "distance_individual_eligible",
+            ]
+        )
         for tag in tags:
             writer.writerow(
                 [
@@ -313,7 +396,9 @@ class TagMixin(ProviderBase):
                     tag.get("name_fr") or "",
                     tag.get("color") or "",
                     tag.get("icon") or "",
-                    "true" if tag["individual_eligible"] else "false",
+                    "true" if tag["video_eligible"] else "false",
+                    "true" if tag["species_individual_eligible"] else "false",
+                    "true" if tag["distance_individual_eligible"] else "false",
                 ]
             )
         return buf.getvalue()
@@ -325,7 +410,14 @@ class TagMixin(ProviderBase):
         import io
 
         reader = csv.DictReader(io.StringIO(content))
-        has_eligibility_column = "individual_eligible" in (reader.fieldnames or [])
+        fields = set(reader.fieldnames or [])
+        scoped_columns = {
+            "video_eligible",
+            "species_individual_eligible",
+            "distance_individual_eligible",
+        }
+        has_legacy_column = "individual_eligible" in fields
+        has_scope_data = bool(fields & scoped_columns) or has_legacy_column
         count = 0
         for row in reader:
             key = (row.get("key") or "").strip()
@@ -333,15 +425,25 @@ class TagMixin(ProviderBase):
             name_fr = (row.get("name_fr") or "").strip() or None
             color = (row.get("color") or "").strip() or None
             icon = (row.get("icon") or "").strip() or None
-            eligibility_value = (row.get("individual_eligible") or "").strip().lower()
-            individual_eligible = None
-            if has_eligibility_column and eligibility_value:
-                if eligibility_value not in {"true", "false", "1", "0"}:
+
+            def read_flag(column: str, default: bool) -> bool:
+                raw = (row.get(column) or "").strip().lower()
+                if not raw:
+                    return default
+                if raw not in {"true", "false", "1", "0"}:
                     raise ValueError(
-                        f"Invalid individual_eligible value on CSV row {reader.line_num}: "
-                        f"{eligibility_value!r} (expected true/false or 1/0)"
+                        f"Invalid {column} value on CSV row {reader.line_num}: "
+                        f"{raw!r} (expected true/false or 1/0)"
                     )
-                individual_eligible = eligibility_value in {"true", "1"}
+                return raw in {"true", "1"}
+
+            legacy_eligible = (
+                read_flag("individual_eligible", False) if has_legacy_column else False
+            )
+            video_eligible = read_flag("video_eligible", True)
+            species_eligible = read_flag("species_individual_eligible", legacy_eligible)
+            distance_eligible = read_flag("distance_individual_eligible", legacy_eligible)
+            legacy_eligible = species_eligible or distance_eligible
             if not key or not name_en:
                 continue
             with self.engine.begin() as conn:
@@ -352,8 +454,9 @@ class TagMixin(ProviderBase):
                     conn.execute(
                         text(
                             "INSERT INTO tags (id, key, name_en, name_fr, color, icon, is_custom, "
-                            "individual_eligible) VALUES (:id, :key, :name_en, :name_fr, :color, "
-                            ":icon, 1, :individual_eligible)"
+                            "individual_eligible, video_eligible, species_individual_eligible, "
+                            "distance_individual_eligible) VALUES (:id, :key, :name_en, :name_fr, "
+                            ":color, :icon, 1, :legacy, :video, :species, :distance)"
                         ),
                         {
                             "id": str(uuid.uuid4()),
@@ -362,20 +465,25 @@ class TagMixin(ProviderBase):
                             "name_fr": name_fr,
                             "color": color,
                             "icon": icon,
-                            "individual_eligible": bool(individual_eligible),
+                            "legacy": legacy_eligible,
+                            "video": video_eligible,
+                            "species": species_eligible,
+                            "distance": distance_eligible,
                         },
                     )
                 else:
-                    eligibility_sql = (
-                        ", individual_eligible = :individual_eligible"
-                        if individual_eligible is not None
+                    scope_sql = (
+                        ", individual_eligible = :legacy, video_eligible = :video, "
+                        "species_individual_eligible = :species, "
+                        "distance_individual_eligible = :distance"
+                        if has_scope_data
                         else ""
                     )
                     conn.execute(
                         text(
                             "UPDATE tags SET name_en = :name_en, name_fr = :name_fr, "
                             "color = :color, icon = :icon"
-                            f"{eligibility_sql} WHERE key = :key AND is_custom = 1"
+                            f"{scope_sql} WHERE key = :key AND is_custom = 1"
                         ),
                         {
                             "key": key,
@@ -383,7 +491,10 @@ class TagMixin(ProviderBase):
                             "name_fr": name_fr,
                             "color": color,
                             "icon": icon,
-                            "individual_eligible": individual_eligible,
+                            "legacy": legacy_eligible,
+                            "video": video_eligible,
+                            "species": species_eligible,
+                            "distance": distance_eligible,
                         },
                     )
             count += 1

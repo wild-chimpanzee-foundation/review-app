@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n>Distance Review · Video Annotation</title>
+</head>
+<body>
+  <header id="app-header" class="app-header">
+    <div class="project-picker"><span data-lucide="folder" aria-hidden="true"></span><select id="project" aria-label="Project" data-i18n-aria-label="Project"></select><button id="project-manage" class="project-manage" type="button" aria-label="Manage projects" title="Manage projects" data-i18n-aria-label="Manage projects" data-i18n-title="Manage projects"><span data-lucide="ellipsis" aria-hidden="true"></span></button></div>
+    <nav id="primary-nav" class="workspace-links" aria-label="Workspace" data-i18n-aria-label="Workspace">
+      <button id="overview-open" class="flat" data-i18n="Overview">Overview</button>
+      <button id="species-open" class="flat" data-i18n="Species">Species</button>
+      <button id="distance-open" class="flat" data-i18n="Distance">Distance</button>
+      <button id="data-transfer-open" class="flat" data-i18n="Import / Export" hidden>Import / Export</button>
+      <button id="settings-open" class="flat" data-i18n="Settings" hidden>Settings</button>
+    </nav>
+    <details id="account-controls">
+      <summary aria-label="Account" title="Account" data-i18n-aria-label="Account" data-i18n-title="Account"><span data-lucide="user-round" aria-hidden="true"></span></summary>
+      <div class="account-menu">
+        <span id="annotator"></span>
+        <label class="account-language"><span data-i18n="Language">Language</span><select id="profile-language" aria-label="Language" data-i18n-aria-label="Language"><option value="en" data-i18n="English">English</option><option value="fr" data-i18n="French">French</option></select></label>
+        <button id="manage-accounts" class="flat" data-i18n="Manage accounts" hidden>Manage accounts</button>
+        <button id="sign-out" class="flat" data-i18n="Sign out" hidden>Sign out</button>
+      </div>
+    </details>
+  </header>
+  <section id="access-blocked" class="access-blocked" hidden role="status" aria-live="polite">
+    <h1 data-i18n>No projects are assigned to your account</h1>
+    <p data-i18n>Ask an administrator to assign a project. After access is granted, check again.</p>
+    <button id="access-check-again" class="primary-action" type="button" data-i18n>Check again</button>
+  </section>
+  <section id="project-setup-page" class="project-setup-page" hidden>
+    <div class="project-setup-heading"><button id="setup-back" class="flat"><span data-lucide="chevron-left" aria-hidden="true"></span> <span data-i18n="Projects">Projects</span></button><h1 data-i18n="New project">New project</h1><button id="setup-open-package" class="flat" data-i18n="Open package">Open package</button></div>
+    <section class="setup-tools-card"><strong>FFmpeg tools <span id="setup-tools-status" role="status"></span></strong><p class="hint" data-i18n="FFmpeg and FFprobe are required for video processing.">FFmpeg and FFprobe are required for video processing.</p></section>
+    <section id="setup-welcome" class="setup-card" hidden><h2 data-i18n="Welcome to your review project">Welcome to your review project</h2><p data-i18n="Choose your language and check that video tools are installed before continuing.">Choose your language and check that video tools are installed before continuing.</p><label><span data-i18n="Language">Language</span><select id="setup-language"><option value="en">English</option><option value="fr">Français</option></select></label><button id="setup-continue" type="button" data-i18n="Continue">Continue</button></section>
+    <section id="setup-choice" class="setup-card" hidden><h2 data-i18n="Start a project">Start a project</h2><div class="project-picker-actions"><button id="setup-fresh" type="button" data-i18n="Create a new project">Create a new project</button><button id="setup-restore" type="button" class="flat" data-i18n="Restore a backup">Restore a backup</button></div></section>
+    <section id="setup-restore-panel" class="setup-card" hidden><h2 data-i18n="Restore a backup">Restore a backup</h2><p data-i18n="Restore an existing review database from a local backup or upload a backup file.">Restore an existing review database from a local backup or upload a backup file.</p><div id="setup-backups" class="project-list"></div><label><span data-i18n="Upload a database backup (.db or .db.gz)">Upload a database backup (.db or .db.gz)</span><input id="setup-backup-file" type="file" accept=".db,.db.gz,application/gzip,application/octet-stream"></label><p id="setup-restore-status" class="hint" role="status"></p><button id="setup-restore-back" class="flat" type="button" data-i18n="Back">Back</button></section>
+    <form id="project-create-form" class="project-setup-form">
+      <label><span data-i18n="Project name">Project name</span><input id="project-name" required maxlength="200" autocomplete="off" placeholder="My Project"></label>
+      <label><span data-i18n="Species collection">Species collection</span><select id="project-collection"><option value="" data-i18n="No collection">No collection</option></select></label>
+      <label><span data-i18n="Video folder path">Video folder path</span><input id="project-path" required maxlength="4096" autocomplete="off" placeholder="/path/to/videos"></label>
+      <p class="hint" data-i18n="Choose a folder on the computer running this review app. Its subfolders are used to identify deployments.">Choose a folder on the computer running this review app. Its subfolders are used to identify deployments.</p>
+      <div class="project-preview-actions"><button id="project-preview" type="button" data-i18n="Scan video folder">Scan video folder</button><span id="project-preview-status" class="hint"></span></div>
+      <div id="project-preview-results" class="project-preview-results" hidden></div>
+      <p id="project-setup-error" class="project-setup-error" role="alert" hidden></p>
+      <button id="project-create" type="submit" disabled data-i18n="Create project and sync videos">Create project and sync videos</button>
+      <button id="project-create-review" type="button" hidden data-i18n="Create and review reference clips">Create and review reference clips</button>
+    </form>
+  </section>
+  <dialog id="project-picker-dialog" class="project-picker-dialog">
+    <div class="project-picker-heading"><h2 data-i18n="Projects">Projects</h2><button id="project-picker-close" class="icon flat" aria-label="Close"><span data-lucide="x" aria-hidden="true"></span></button></div>
+    <div id="project-list" class="project-list"></div>
+    <div class="project-picker-actions"><button id="project-open-package" type="button" data-i18n="Open package">Open package</button><button id="project-new" type="button" class="flat"><span data-lucide="plus" aria-hidden="true"></span> <span data-i18n="New project">New project</span></button></div>
+  </dialog>
+  <dialog id="package-dialog" class="project-picker-dialog package-dialog">
+    <div class="project-picker-heading"><h2 data-i18n="Open project package">Open project package</h2><button id="package-close" class="icon flat" aria-label="Close"><span data-lucide="x" aria-hidden="true"></span></button></div>
+    <label class="package-upload"><span data-i18n="Assignment or project bundle (.zip)">Assignment or project bundle (.zip)</span><input id="package-file" type="file" accept=".zip,application/zip"></label>
+    <div id="package-form" hidden>
+      <p id="package-summary" class="hint"></p>
+      <label><span data-i18n="Project name">Project name</span><input id="package-project-name" maxlength="200"></label>
+      <label id="package-recipient-field" hidden><span data-i18n="Assign this work to">Assign this work to</span><select id="package-recipient"></select></label>
+      <div id="package-identities" class="package-identities"></div>
+      <div id="package-roots" class="package-roots"></div>
+      <p id="package-error" class="project-setup-error" role="alert" hidden></p>
+      <p id="package-status" class="hint" role="status" hidden></p>
+      <progress id="package-progress" max="1" value="0" hidden aria-label="Package video sync progress" data-i18n-aria-label="Package video sync progress"></progress>
+      <div class="project-picker-actions"><button id="package-submit" type="button" data-i18n="Open package">Open package</button><button id="package-open-missing" type="button" hidden data-i18n="Open with missing footage">Open with missing footage</button></div>
+    </div>
+  </dialog>
+  <dialog id="model-import-dialog" class="project-picker-dialog model-import-dialog">
+    <div class="project-picker-heading"><h2 data-i18n>Import model annotations</h2><button id="model-import-close" class="icon flat" type="button" aria-label="Close"><span data-lucide="x" aria-hidden="true"></span></button></div>
+    <p class="hint" data-i18n>Upload a model annotation CSV to validate it and import matching predictions.</p>
+    <button id="model-import-template" class="flat" type="button" data-i18n>Download model CSV template</button>
+    <label class="package-upload"><span data-i18n>Model annotations CSV</span><input id="model-import-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></label>
+    <div id="model-import-wide-options" hidden>
+      <label><span data-i18n>Video path column</span><select id="model-import-path-column"></select></label>
+      <label class="model-import-match"><input id="model-import-filename-match" type="checkbox"><span data-i18n>Match by filename when paths differ</span></label>
+      <div id="model-import-mappings"></div>
+      <button id="model-import-add-mapping" class="flat" type="button" data-i18n>Add annotation mapping</button>
+    </div>
+    <button id="model-import-preview" type="button" disabled data-i18n>Validate CSV</button>
+    <div id="model-import-results" hidden>
+      <p id="model-import-summary" class="hint"></p>
+      <div id="model-import-unmapped"></div>
+      <details id="model-import-errors"><summary data-i18n>Invalid rows</summary><ul id="model-import-error-list"></ul></details>
+      <button id="model-import-submit" type="button" disabled data-i18n>Import valid rows</button>
+    </div>
+  </dialog>
+  <dialog id="setup-sync-complete" class="setup-complete-dialog">
+    <h2 data-i18n="Project set up">Project set up</h2>
+    <div id="setup-sync-summary" aria-label="Video sync summary" data-i18n-aria-label="Video sync summary"></div>
+    <p data-i18n="Import model results or continue to the project overview.">Import model results or continue to the project overview.</p>
+    <div class="project-picker-actions"><button id="setup-import-results" type="button" data-i18n="Import results">Import results</button><button id="setup-sync-overview" type="button" class="flat" data-i18n="Go to overview">Go to overview</button></div>
+  </dialog>
+  <section id="deployments-page" class="deployments-page" hidden>
+    <div class="deployments-heading"><button id="deployments-back" class="flat"><span data-lucide="chevron-left" aria-hidden="true"></span> <span data-i18n>Overview</span></button><h1 data-i18n>Deployments</h1></div>
+    <p id="deployments-status" class="hint" role="status" data-i18n hidden>Choose a project to see its deployments.</p>
+    <div id="deployments-content"></div>
+  </section>
+  <section id="transfer-page" class="overview-page" hidden>
+    <div class="overview-heading">
+      <h1 data-i18n>Import / Export</h1>
+      <p class="hint" id="transfer-project"></p>
+    </div>
+    <p id="transfer-empty" data-i18n hidden>Select a project to import or export data.</p>
+    <label class="dialog-field"><span data-i18n>Area</span>
+      <select id="transfer-area">
+        <option value="assignments" data-i18n>Assignments</option>
+        <option value="add" data-i18n>Add data</option>
+        <option value="results" data-i18n selected>Results</option>
+      </select>
+    </label>
+    <section id="transfer-assignments" class="overview-card" hidden></section>
+    <section id="transfer-add" class="overview-card" hidden>
+      <div class="overview-actions">
+        <button id="transfer-model" data-i18n>Import model annotations</button>
+        <button id="transfer-species-import" class="flat" data-i18n>Import existing Species annotations</button>
+        <button id="transfer-distance-ai" class="flat" data-i18n>Import AI Distance ZIP</button>
+        <button id="transfer-metadata" class="flat" data-i18n>Import video metadata</button>
+        <button id="transfer-collection" class="flat" data-i18n>Import species collection</button>
+      </div>
+    </section>
+    <section id="transfer-metadata-panel" class="overview-card" hidden></section>
+    <section id="transfer-distance-ai-panel" class="overview-card" hidden></section>
+    <section id="transfer-species-import-panel" class="overview-card" hidden></section>
+    <section id="transfer-results" class="overview-card" hidden>
+      <label class="dialog-field"><span data-i18n>Dataset</span>
+        <select id="transfer-dataset">
+          <option value="manual" data-i18n>Manual annotations</option>
+          <option value="distance" data-i18n>Distance measurements</option>
+          <option value="ai" data-i18n>AI annotations</option>
+        </select>
+      </label>
+      <p id="transfer-csv-help" class="hint" data-i18n>Download this project's annotations as a CSV file.</p>
+      <div id="transfer-distance" hidden>
+        <p class="hint" data-i18n>Export saved manual Distance samples for analysis.</p>
+        <label class="dialog-field"><span data-i18n>Target species</span><select id="transfer-species"></select></label>
+        <details>
+          <summary data-i18n>Filter by camera time</summary>
+          <div class="overview-actions">
+            <label class="dialog-field"><span data-i18n>Start time</span><input id="transfer-start" type="time"></label>
+            <label class="dialog-field"><span data-i18n>End time</span><input id="transfer-end" type="time"></label>
+          </div>
+          <p class="hint" data-i18n>Use both fields for a daily window based on the verified video start time. An earlier end time crosses midnight.</p>
+        </details>
+        <button id="transfer-preview" class="flat" data-i18n>Preview tasks</button>
+        <div id="transfer-scope"></div>
+      </div>
+      <p id="transfer-status" class="hint" role="status"></p>
+      <div class="overview-actions"><button id="transfer-download" data-i18n>Download CSV</button></div>
+    </section>
+  </section>
+  <section id="overview-page" class="overview-page" hidden>
+    <div class="overview-heading">
+      <h1 id="overview-title" data-i18n>Overview</h1>
+      <div class="overview-actions">
+        <button id="overview-export" class="flat"><span data-lucide="share" aria-hidden="true"></span> <span data-i18n>Export results</span></button>
+        <button id="overview-review-later" data-i18n hidden>Review later</button>
+        <button id="overview-review-all"><span data-lucide="message-square-check" aria-hidden="true"></span> <span data-i18n>Review unannotated</span></button>
+      </div>
+    </div>
+    <p id="overview-status" class="hint" role="status" data-i18n hidden>Choose a project to see its overview.</p>
+    <section class="overview-card overview-working-assignment" id="overview-working-assignment" hidden>
+      <strong id="overview-working-assignment-identity"></strong>
+      <p id="overview-working-assignment-help"></p>
+      <div class="overview-actions">
+        <button id="overview-assignment-continue"><span data-lucide="play" aria-hidden="true"></span> <span id="overview-assignment-continue-label" data-i18n>Continue review</span></button>
+        <button id="overview-assignment-return"><span data-lucide="download" aria-hidden="true"></span> <span id="overview-assignment-return-label" data-i18n>Download return progress</span></button>
+      </div>
+    </section>
+    <div id="overview-summary" class="overview-summary"></div>
+    <section class="overview-card" id="overview-missing-card" hidden>
+      <h2 data-i18n>Missing footage</h2>
+      <p id="overview-missing-count"></p>
+      <details><summary data-i18n>Show missing video paths</summary><ul id="overview-missing-list"></ul></details>
+    </section>
+    <section class="overview-card">
+      <h2 data-i18n>Annotation Progress</h2>
+      <div id="overview-annotation-bar" class="overview-annotation-bar" role="img"></div>
+      <div id="overview-annotation-legend" class="overview-annotation-legend"></div>
+    </section>
+    <section class="overview-card">
+      <h2 data-i18n>Species and review progress</h2>
+      <div class="overview-species-scroll">
+        <table class="overview-species">
+          <thead><tr><th data-i18n>Species</th><th data-i18n>Observations</th><th data-i18n>Distance review</th></tr></thead>
+          <tbody id="overview-species"></tbody>
+        </table>
+      </div>
+      <p id="overview-distance-empty" class="hint" data-i18n hidden>No Distance review tasks are available for this project.</p>
+      <button id="overview-species-toggle" class="flat overview-species-toggle" data-i18n hidden>Show all</button>
+    </section>
+    <section class="overview-card">
+      <div class="overview-section-heading">
+        <h2 data-i18n>Deployment overview</h2>
+        <button id="overview-view-deployments" class="flat" data-i18n>View all deployments</button>
+      </div>
+      <div id="overview-deployments" class="overview-deployments"></div>
+      <p id="overview-deployment-note" class="hint" hidden></p>
+    </section>
+    <section id="overview-workload-card" class="overview-card" hidden>
+      <h2 data-i18n>Assignment summary</h2>
+      <div id="overview-workload" class="overview-species-scroll"></div>
+    </section>
+    <section id="overview-map-card" class="overview-card" hidden>
+      <div class="overview-section-heading">
+        <h2 id="overview-map-heading" data-i18n>Camera locations</h2>
+        <label><input id="overview-basemap" type="checkbox"> <span data-i18n>Show OpenStreetMap basemap</span></label>
+      </div>
+      <div id="overview-map" aria-labelledby="overview-map-heading" role="region"></div>
+    </section>
+  </section>
+  <section id="species-review-page" class="species-review-page" hidden>
+    <aside id="species-filters" class="species-review-filters" aria-label="Filters" data-i18n-aria-label="Filters">
+      <h2 data-i18n>Filters</h2>
+      <form id="species-filter-form" class="card species-filter-card">
+        <h3 data-i18n>General</h3>
+        <input id="species-search" type="search" aria-label="Search" placeholder="Search" data-i18n-aria-label="Search" data-i18n-placeholder="Search">
+        <label class="species-field"><span data-i18n>Camera</span><select id="species-camera"></select></label>
+        <label class="species-field"><span data-i18n>Deployment</span><select id="species-deployment"></select></label>
+        <hr>
+        <h3 data-i18n>Filter on AI annotations</h3>
+        <label class="species-field"><span data-i18n>Group</span><select id="species-ai-group"></select></label>
+        <div id="species-ai-species"></div>
+        <div class="species-toggle" data-filter="selected_model_blank" data-label="Blank (AI)"></div>
+        <div class="species-toggle" data-filter="selected_needs_review" data-label="Needs Review"></div>
+        <hr>
+        <h3 data-i18n>Filter on Manual annotations</h3>
+        <label class="species-field"><span data-i18n>Group</span><select id="species-manual-group"></select></label>
+        <div id="species-manual-species"></div>
+        <div id="species-manual-behavior"></div>
+        <div class="species-toggle" data-filter="selected_manual_blank" data-label="Blank (manual)"></div>
+        <div id="species-filter-tags"></div>
+        <div class="species-toggle" data-filter="selected_annotation_status" data-label="Annotation"></div>
+        <div id="species-annotators"></div>
+        <label class="species-review-checkbox"><input id="species-multiple-annotators" type="checkbox"> <span data-i18n>Multiple annotators only</span></label>
+        <label class="species-review-checkbox"><input id="species-review-later-filter" type="checkbox"> <span data-i18n>Is flagged for review later</span></label>
+        <label class="species-review-checkbox"><input id="species-assigned" type="checkbox"> <span data-i18n>Assigned to me</span></label>
+        <button id="species-reset-filters" type="button" data-i18n>Reset Filters</button>
+      </form>
+      <section class="card species-filter-card">
+        <h3 data-i18n>Sort</h3>
+        <div class="species-sort">
+          <select id="species-sort" aria-label="Sort videos" data-i18n-aria-label="Sort videos">
+            <option value="camera" data-i18n>Camera</option><option value="unreviewed_first" data-i18n>Unreviewed first</option>
+            <option value="blank_prob" data-i18n>Blank probability</option><option value="species_prob" data-i18n>Species probability</option>
+            <option value="random" data-i18n>Random</option>
+          </select>
+          <button id="species-sort-direction" type="button" aria-label="Sort descending" data-i18n-aria-label="Sort descending"><span data-lucide="arrow-down" aria-hidden="true"></span></button>
+        </div>
+      </section>
+      <section class="card species-filter-card">
+        <h3 data-i18n>Playback</h3>
+        <label class="species-review-checkbox"><input id="species-autoplay" type="checkbox" checked> <span data-i18n>Autoplay</span></label>
+        <label class="species-review-checkbox"><input id="species-auto-convert" type="checkbox"> <span data-i18n>Auto transcode</span></label>
+        <label class="species-review-checkbox"><input id="species-web-safe" type="checkbox"> <span data-i18n>Web-safe videos only</span></label>
+      </section>
+    </aside>
+    <main class="species-review-main">
+      <div class="species-toolbar">
+        <button id="species-toggle-filters" class="flat" aria-controls="species-filters" aria-pressed="true"><span data-lucide="panel-left" aria-hidden="true"></span> <span data-i18n>Filters</span></button>
+        <div>
+          <button id="species-toggle-navigation" class="flat" aria-controls="species-queue" aria-pressed="true"><span data-lucide="panel-top" aria-hidden="true"></span> <span data-i18n>Navigation</span></button>
+          <button id="species-focus" class="flat" aria-pressed="false"><span data-lucide="maximize" aria-hidden="true"></span> <span id="species-focus-label" data-i18n>Focus</span></button>
+        </div>
+      </div>
+      <section id="species-queue" class="species-review-queue" aria-label="Video navigation" data-i18n-aria-label="Video navigation">
+        <div class="species-queue-labels">
+          <span id="species-queue-camera"></span>
+          <div class="species-queue-title"><span id="species-video-title"></span><small id="species-queue-assigned" hidden></small></div>
+          <div class="species-queue-position">
+            <input id="species-queue-position" type="number" min="1" step="1" aria-label="Video number" data-i18n-aria-label="Video number">
+            <span id="species-queue-total">/ 0</span>
+            <button type="button" class="flat species-info" data-species-info="queue" aria-label="About video navigation" data-i18n-aria-label="About video navigation"><span data-lucide="info" aria-hidden="true"></span></button>
+          </div>
+        </div>
+        <div class="species-queue-range">
+          <button id="species-previous" class="flat" aria-label="Previous video" data-i18n-aria-label="Previous video"><span data-lucide="chevron-left" aria-hidden="true"></span><kbd>P</kbd></button>
+          <input id="species-queue-slider" type="range" min="0" max="1" value="0" aria-label="Video in review queue" data-i18n-aria-label="Video in review queue">
+          <button id="species-next" class="flat" aria-label="Next video" data-i18n-aria-label="Next video"><kbd>N</kbd><span data-lucide="chevron-right" aria-hidden="true"></span></button>
+        </div>
+      </section>
+      <p id="species-empty" data-i18n hidden>No videos match these filters.</p>
+      <div id="species-video-section" hidden>
+        <div id="species-player" class="player">
+          <div class="video-surface species-video-surface">
+            <video id="species-video" muted preload="auto" playsinline></video>
+            <output id="species-zoom" aria-label="Zoom" data-i18n-aria-label="Zoom">1.00</output>
+            <p class="media-message" hidden></p>
+          </div>
+          <details class="species-shortcuts">
+            <summary><span data-lucide="keyboard" aria-hidden="true"></span> <span data-i18n>Keyboard Shortcuts</span> <span data-lucide="chevron-down" aria-hidden="true"></span></summary>
+            <dl>
+              <div><dt><kbd>A</kbd></dt><dd data-i18n>Add species</dd></div>
+              <div><dt><kbd>Enter</kbd></dt><dd data-i18n>Submit and next</dd></div>
+              <div><dt><kbd>P</kbd> <kbd>N</kbd></dt><dd data-i18n>Previous / next video</dd></div>
+              <div><dt><kbd>C</kbd></dt><dd data-i18n>Clear all annotations</dd></div>
+              <div><dt><kbd>M</kbd></dt><dd data-i18n>Flag for review later</dd></div>
+              <div><dt><kbd>J</kbd> <kbd>K</kbd> <kbd>X</kbd></dt><dd data-i18n>Next / previous / delete selected annotation</dd></div>
+              <div><dt><kbd>1</kbd>–<kbd>9</kbd></dt><dd data-i18n>Add AI annotation</dd></div>
+              <div><dt><kbd>T</kbd></dt><dd data-i18n>Add tag to video</dd></div>
+              <div><dt><kbd>Space</kbd></dt><dd data-i18n>Play / pause</dd></div>
+              <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd data-i18n>Seek 5 seconds</dd></div>
+              <div><dt><kbd>S</kbd> <kbd>D</kbd></dt><dd data-i18n>Decrease / increase speed</dd></div>
+              <div><dt><kbd>[</kbd> <kbd>]</kbd> <kbd>{</kbd> <kbd>}</kbd></dt><dd data-i18n>Adjust brightness / contrast</dd></div>
+              <div><dt><kbd>R</kbd> <kbd>Z</kbd> <kbd>F</kbd></dt><dd data-i18n>Reset filters / reset zoom / fullscreen</dd></div>
+            </dl>
+          </details>
+        </div>
+        <div class="species-video-meta"><span id="species-recorded"></span><span id="species-location"></span></div>
+        <div id="species-video-tags"></div>
+      </div>
+    </main>
+    <aside class="species-review-annotations" aria-label="Annotations" data-i18n-aria-label="Annotations">
+      <div id="species-ai" hidden></div>
+      <section id="species-manual-review" class="card" hidden>
+        <div class="species-annotation-heading">
+          <h2 data-i18n>Manual Review</h2>
+          <button id="species-review-later" class="flat" aria-label="Flag for review later" aria-pressed="false" title="Flag for review later" data-i18n-aria-label="Flag for review later" data-i18n-title="Flag for review later"><span class="species-bookmark" aria-hidden="true"></span></button>
+          <button type="button" class="flat species-info" data-species-info="bookmark" aria-label="About review later" data-i18n-aria-label="About review later"><span data-lucide="info" aria-hidden="true"></span></button>
+        </div>
+        <button id="species-add-annotation" class="species-add"><span data-lucide="plus" aria-hidden="true"></span> <span data-i18n>Add Species</span> <kbd>A</kbd></button>
+        <div id="species-annotations" class="species-annotations"></div>
+        <div class="species-save-actions">
+          <button id="species-mark-blank" class="flat"><span data-lucide="list-x" aria-hidden="true"></span> <span data-i18n>Clear All</span> <kbd>C</kbd></button>
+          <button id="species-save-next" class="primary-action"><span data-i18n>Submit &amp; Next</span> <kbd>↵ Enter</kbd></button>
+        </div>
+      </section>
+    </aside>
+    <dialog id="species-info"><h2></h2><p></p><form method="dialog"><button data-i18n>Close</button></form></dialog>
+  </section>
+  <div id="layout" class="layout" hidden>
+    <aside id="filters" class="filters" aria-label="Filters" data-i18n-aria-label="Filters">
+      <h2 data-i18n>Filters</h2>
+      <section class="card filter-card" aria-label="General filters" data-i18n-aria-label="General filters">
+        <h3 data-i18n>General</h3>
+        <select id="species" aria-label="Target species" aria-required="true" required data-i18n-aria-label="Target species"><option value="" data-i18n>Target species</option></select>
+        <p class="distance-filter-hint" data-i18n>To add more species to Distance Review, open Project Species &amp; Behaviors under Advanced Settings.</p>
+        <select id="camera" aria-label="Camera" data-i18n-aria-label="Camera"><option value="" data-i18n>Camera</option></select>
+        <select id="review-status" aria-label="Distance review status" data-i18n-aria-label="Distance review status">
+          <option value="" data-i18n>Distance review status</option>
+          <option value="not_started" data-i18n>Not started</option>
+          <option value="in_progress" data-i18n>In progress</option>
+          <option value="completed" data-i18n>Completed</option>
+        </select>
+      </section>
+      <details class="keyboard-help">
+        <summary data-i18n>Keyboard shortcuts</summary>
+        <dl>
+          <div><dt><kbd>Left</kbd> <kbd>Right</kbd></dt><dd data-i18n>Review frames</dd></div>
+          <div><dt><kbd>Up</kbd> <kbd>Down</kbd></dt><dd data-i18n>Distance / visibility</dd></div>
+          <div><dt><kbd>Enter</kbd></dt><dd data-i18n>Confirm and advance</dd></div>
+          <div><dt><kbd>Ctrl</kbd> <kbd>Enter</kbd></dt><dd data-i18n>Apply to end</dd></div>
+          <div><dt><kbd>Shift</kbd> <kbd>Tab</kbd></dt><dd data-i18n>Previous reference</dd></div>
+          <div><dt><kbd>Tab</kbd></dt><dd data-i18n>Next reference</dd></div>
+          <div><dt><kbd>P</kbd> <kbd>N</kbd></dt><dd data-i18n>Previous / next task</dd></div>
+          <div><dt><kbd>J</kbd> <kbd>K</kbd></dt><dd data-i18n>Next / previous individual</dd></div>
+          <div><dt><kbd>A</kbd></dt><dd data-i18n>Add individual</dd></div>
+          <div><dt><kbd>R</kbd></dt><dd data-i18n>Play to this sample</dd></div>
+          <div><dt><kbd>Space</kbd></dt><dd data-i18n>Play / pause focused video</dd></div>
+        </dl>
+      </details>
+    </aside>
+    <main>
+      <nav class="workspace-toolbar" aria-label="Review layout" data-i18n-aria-label="Review layout">
+        <button id="toggle-filters" aria-controls="filters" aria-expanded="true"><span data-lucide="panel-left" aria-hidden="true"></span> <span class="toolbar-label" data-i18n>Filters</span> <span id="filter-count" hidden></span></button>
+        <div class="workspace-toolbar-navigation">
+          <button id="toggle-queue" aria-controls="queue" aria-expanded="true"><span data-lucide="panel-top" aria-hidden="true"></span> <span class="toolbar-label" data-i18n>Navigation</span></button>
+          <button id="focus" aria-pressed="false" title="Hide or restore the application header" data-i18n-title="Hide or restore the application header"><span data-lucide="maximize" aria-hidden="true"></span> <span class="toolbar-label" data-i18n>Focus</span></button>
+        </div>
+        <button id="toggle-details" aria-controls="details" aria-expanded="true"><span data-lucide="panel-right" aria-hidden="true"></span> <span class="toolbar-label" data-i18n>Annotation details</span></button>
+      </nav>
+      <div id="empty" class="empty" role="status" data-i18n>Loading Distance Review…</div>
+      <div id="workspace" hidden>
+        <section id="queue" class="queue" aria-label="Task navigation" data-i18n-aria-label="Task navigation">
+          <div class="queue-labels">
+            <span id="task-camera"></span>
+            <select id="task" aria-label="Video task" data-i18n-aria-label="Video task"></select>
+            <span id="queue-count"></span>
+          </div>
+          <div class="queue-range">
+            <button id="previous-task" class="flat" aria-label="Previous task" data-i18n-aria-label="Previous task"><span data-lucide="chevron-left" aria-hidden="true"></span> <kbd>P</kbd></button>
+            <input id="task-position" aria-label="Task position" data-i18n-aria-label="Task position" type="range" min="0" max="0" value="0">
+            <button id="next-task" class="flat" aria-label="Next task" data-i18n-aria-label="Next task"><kbd>N</kbd> <span data-lucide="chevron-right" aria-hidden="true"></span></button>
+          </div>
+        </section>
+        <div class="comparison">
+          <section aria-labelledby="animal-heading">
+            <div class="panel-heading"><h2 id="animal-heading" data-i18n>Animal video</h2><button id="convert-animal" class="flat" data-i18n hidden>Convert video</button></div>
+            <div class="player" id="animal-player" tabindex="0" aria-label="Animal video player" data-i18n-aria-label="Animal video player">
+              <div class="video-surface">
+                <video id="animal" preload="metadata" playsinline muted></video>
+                <div id="overlay" class="anchor-overlay" hidden><div id="box" class="anchor-box" hidden></div></div>
+                <span class="media-message" role="status" hidden></span>
+              </div>
+            </div>
+            <div class="sample-navigation">
+              <strong id="sample-time"></strong>
+              <button id="previous-sample" class="flat"><span data-lucide="chevron-left" aria-hidden="true"></span> <span data-i18n>Previous review frame</span></button>
+              <button id="next-sample" class="flat"><span data-i18n>Next review frame</span> <span data-lucide="chevron-right" aria-hidden="true"></span></button>
+              <button id="replay" class="flat"><span data-lucide="rotate-ccw" aria-hidden="true"></span> <span data-i18n>Play to this sample</span> <kbd>R</kbd></button>
+            </div>
+            <section id="tracks-panel" class="tracks-panel" aria-label="Animal tracks" data-i18n-aria-label="Animal tracks">
+              <h3 title="Select a point or status lane to open its individual and review frame." data-i18n-title="Select a point or status lane to open its individual and review frame."><span data-i18n>Animal tracks</span> <span aria-hidden="true">(i)</span></h3>
+              <div id="track-legend" class="track-legend"></div>
+              <canvas id="tracks" aria-label="Animal distance measurements and review status by time" data-i18n-aria-label="Animal distance measurements and review status by time"></canvas>
+            </section>
+          </section>
+          <section aria-labelledby="reference-heading">
+            <div class="panel-heading">
+              <h2 id="reference-heading" data-i18n>Deployment references</h2>
+              <div class="reference-header-actions"><button id="convert-reference" class="flat" data-i18n hidden>Convert video</button><button id="reload" class="flat icon" aria-label="Refresh reference footage" title="Reload task and references" data-i18n-aria-label="Refresh reference footage" data-i18n-title="Reload task and references"><span data-lucide="refresh-cw" aria-hidden="true"></span></button></div>
+            </div>
+            <div class="player" id="reference-player" tabindex="0" aria-label="Reference video player" data-i18n-aria-label="Reference video player">
+              <div class="video-surface"><video id="reference" preload="metadata" playsinline muted></video>
+                <span class="media-message" role="status" hidden></span>
+              </div>
+            </div>
+            <div id="reference-instructions" class="hint" data-i18n>Set reference: pause on a known distance, then click its button. Saved: click to jump to its frame. Confirm separately to annotate the animal.</div>
+            <div class="reference-steps">
+              <span class="hint" data-i18n>Step frames</span>
+              <div id="frame-steps" class="frame-steps"></div>
+            </div>
+            <div class="distance-toolbar">
+              <div class="distance-navigation">
+                <button id="distance-down" class="flat icon" aria-label="Previous distance" data-i18n-aria-label="Previous distance"><span data-lucide="chevron-down" aria-hidden="true"></span></button>
+                <button id="distance-up" class="flat icon" aria-label="Next distance" data-i18n-aria-label="Next distance"><span data-lucide="chevron-up" aria-hidden="true"></span></button>
+              </div>
+              <div id="distance-choices" class="choice-strip" aria-label="Reference distances" data-i18n-aria-label="Reference distances"></div>
+              <div class="visibility-actions">
+                <button id="add-distance" title="Add a reference frame at the current position" data-i18n-title="Add a reference frame at the current position"><span data-lucide="plus" aria-hidden="true"></span> <span data-i18n>Add reference frame</span></button>
+                <button id="manage-reference-frames" class="flat" data-i18n>Manage reference frames</button>
+                <button id="not-visible" class="visibility" data-i18n>Not visible</button>
+                <button id="absent" class="visibility" data-i18n>Absent</button>
+              </div>
+            </div>
+            <div id="reference-timestamps" class="reference-timestamps" hidden></div>
+            <div id="sample-controls">
+              <div class="sample-fields">
+                <div id="behavior-picker" class="behavior-picker">
+                  <button id="behaviors" class="field-button" aria-expanded="false"><span data-i18n>Sample behaviors</span> <span data-lucide="chevron-down" aria-hidden="true"></span></button>
+                  <div id="behavior-menu" class="behavior-menu" hidden></div>
+                </div>
+                <label class="carry"><input id="carries" type="checkbox"> <span data-i18n>Carries an infant</span></label>
+                <label id="infant-field" hidden><span data-i18n>Infant identity</span> <select id="infant"></select></label>
+              </div>
+              <p id="suggestion" class="suggestion" hidden></p>
+              <div class="sample-summary"><span id="saved"></span><span id="selected"></span></div>
+              <div class="sample-actions">
+                <button id="confirm-sample" class="primary-action"><span data-i18n>Confirm selection and advance</span> <kbd>Enter</kbd></button>
+                <button id="apply-to-end"><span data-i18n>Apply to end</span> <kbd>Ctrl+Enter</kbd></button>
+              </div>
+            </div>
+            <div class="reference-browser">
+              <button id="previous-reference" class="flat" aria-label="Previous reference clip" data-i18n-aria-label="Previous reference clip"><span data-lucide="skip-back" aria-hidden="true"></span> <small>Shift+Tab</small></button>
+              <div id="reference-clips" class="reference-clips" aria-label="Reference clips" data-i18n-aria-label="Reference clips"></div>
+              <button id="next-reference" class="flat" aria-label="Next reference clip" data-i18n-aria-label="Next reference clip"><span data-lucide="skip-forward" aria-hidden="true"></span> <small>Tab</small></button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+    <aside id="details" class="details" aria-label="Annotation details" data-i18n-aria-label="Annotation details">
+      <section id="manual-review" class="card review-card" hidden>
+        <div class="review-heading"><h2 data-i18n>Manual Review</h2>
+          <button id="clock" class="flat icon" title="Camera clock alignment" aria-label="Align camera clock" data-i18n-title="Camera clock alignment" data-i18n-aria-label="Align camera clock"><span data-lucide="clock" aria-hidden="true"></span></button>
+          <span class="distance-review-info" data-lucide="info" role="img" aria-label="Distance review information" title="Review each individual at the scheduled frames and use the deployment reference clips to annotate distance." data-i18n-aria-label="Distance review information" data-i18n-title="Review each individual at the scheduled frames and use the deployment reference clips to annotate distance."></span>
+        </div>
+        <p id="clock-status" class="hint"></p>
+        <button id="verify-clock" class="clock-verify" hidden><span data-lucide="clock" aria-hidden="true"></span> <span data-i18n>Verify recording time</span> <kbd>Enter</kbd></button>
+        <button id="add-individual" class="add-individual" aria-label="Add individual" data-i18n-aria-label="Add individual"><span data-lucide="plus" aria-hidden="true"></span> <span data-i18n>Add individual</span> <kbd>A</kbd></button>
+        <div id="individuals" class="individuals"></div>
+        <section class="species-context">
+          <h3 data-i18n>Species annotations and recorded counts</h3>
+          <p id="source-count" class="hint"></p>
+        </section>
+        <div class="distance-finish-row">
+          <button id="finish" class="finish" aria-label="Finish task" data-i18n-aria-label="Finish task"><span data-lucide="check" aria-hidden="true"></span> <span data-i18n>Finish task</span></button>
+          <span class="distance-finish-info" data-lucide="info" role="img" aria-label="Task completion information" title="Finish the task after completing the review of every individual." data-i18n-aria-label="Task completion information" data-i18n-title="Finish the task after completing the review of every individual."></span>
+        </div>
+        <button id="task-absence" class="task-absence" data-i18n>No target species visible</button>
+        <p id="completion" class="positive" hidden></p>
+      </section>
+    </aside>
+  </div>
+  <section id="settings-page" class="settings-page" hidden>
+    <div class="settings-heading">
+      <h1 data-i18n>Settings</h1>
+    </div>
+    <div class="settings-grid">
+      <section class="settings-card settings-preferences">
+        <h2><span class="settings-section-icon" data-lucide="sliders-horizontal" aria-hidden="true"></span><span data-i18n>Preferences</span></h2>
+        <label class="settings-field"><span data-i18n>Language</span><select id="settings-language" aria-label="Language" data-i18n-aria-label="Language"><option value="en" data-i18n="English">English</option><option value="fr" data-i18n="French">Français</option></select></label>
+        <label class="settings-theme-switch"><input id="settings-theme" type="checkbox" role="switch"> <span data-i18n>Dark mode</span></label>
+      </section>
+      <section class="settings-card" id="project-settings">
+        <h2><span class="settings-section-icon" data-lucide="clipboard" aria-hidden="true"></span><label for="settings-project-name" data-i18n>Project name</label></h2>
+        <input id="settings-project-name">
+        <button id="settings-save-project"><span data-lucide="check" aria-hidden="true"></span> <span data-i18n>Save</span></button>
+      </section>
+      <section class="settings-card" id="media-settings">
+        <h2><span class="settings-section-icon" data-lucide="folder" aria-hidden="true"></span><span data-i18n>Video Directory</span></h2>
+        <p class="hint" data-i18n>Path to folder containing your video files</p>
+        <div id="settings-directories"></div>
+        <p class="hint" data-i18n>Use this when the videos moved to a new location. Existing annotations are kept; run Sync afterwards to detect added or removed files.</p>
+        <button id="settings-sync" class="settings-primary"><span data-lucide="refresh-cw" aria-hidden="true"></span> <span data-i18n>Sync videos</span></button>
+        <p id="missing-videos-note" hidden></p>
+        <button id="delete-missing-videos" class="danger" hidden data-i18n>Remove missing video records</button>
+      </section>
+      <details class="settings-advanced">
+        <summary><span class="settings-section-icon" data-lucide="settings" aria-hidden="true"></span><span data-i18n>Advanced Settings</span><span class="settings-disclosure-icon" data-lucide="chevron-right" aria-hidden="true"></span></summary>
+        <details class="settings-feature" id="species-settings">
+        <summary><span class="settings-section-icon" data-lucide="paw-print" aria-hidden="true"></span><span data-i18n>Project Species &amp; Behaviors</span><span class="settings-disclosure-icon" data-lucide="chevron-right" aria-hidden="true"></span></summary>
+        <div class="settings-feature-content">
+        <p class="hint" data-i18n>Configure which species and behaviors are available for this project.</p>
+        <div class="settings-collection-heading">
+          <h3><label for="settings-collection" data-i18n>Species Collection</label></h3>
+          <p class="hint" data-i18n>Assign a collection to pre-populate your project's species list.</p>
+        </div>
+        <select id="settings-collection"></select>
+        <button id="settings-save-collection"><span data-lucide="check" aria-hidden="true"></span> <span data-i18n>Save</span></button>
+        <div class="settings-species-select-row"><label class="settings-field"><span data-i18n>Enable Species</span><div id="project-species-picker" class="multi-select-picker"><select id="project-species" class="multi-select" multiple size="8"></select></div></label></div>
+        <button id="save-project-species" data-i18n>Save species</button>
+        <div class="settings-species-action-row"><span class="hint" data-i18n>Add custom:</span><button id="open-custom-species-form" class="flat" type="button"><span data-lucide="plus" aria-hidden="true"></span><span data-i18n>Add Custom Species</span></button></div>
+        <details id="custom-species-form">
+          <summary data-i18n>Add custom species</summary>
+          <div class="settings-inline">
+            <label class="settings-field"><span data-i18n>Scientific name</span> <input id="custom-species-sci"></label>
+            <label class="settings-field"><span data-i18n>English name</span> <input id="custom-species-en"></label>
+            <label class="settings-field"><span data-i18n>French name</span> <input id="custom-species-fr"></label>
+            <label class="settings-field"><span data-i18n>English group</span> <input id="custom-species-group-en"></label>
+            <label class="settings-field"><span data-i18n>French group</span> <input id="custom-species-group-fr"></label>
+            <label class="settings-field"><span data-i18n>IUCN category</span> <input id="custom-species-iucn"></label>
+            <button id="add-custom-species" data-i18n>Add species</button>
+          </div>
+        </details>
+        <hr class="settings-species-separator">
+        <div class="settings-species-action-row"><span class="hint" data-i18n>Import from CSV:</span><button id="open-collection-import" class="flat" type="button"><span data-lucide="list-plus" aria-hidden="true"></span><span data-i18n>Import Collection</span></button><button id="download-collection-template" class="flat" type="button"><span data-lucide="download" aria-hidden="true"></span><span data-i18n>Template</span></button></div>
+        <details id="collection-import-form">
+          <summary data-i18n>Import species collection</summary>
+          <div class="settings-inline">
+            <label class="settings-field"><span data-i18n>Collection CSV</span><input id="collection-file" type="file" accept=".csv,text/csv"></label>
+            <label class="settings-field"><span data-i18n>New collection name</span><input id="collection-name"></label>
+            <button id="collection-import" data-i18n>Import collection</button>
+          </div>
+        </details>
+      <section class="settings-feature" id="distance-settings">
+        <h3 data-i18n>Distance review</h3>
+        <div class="settings-feature-content">
+        <p class="hint" data-i18n>Choose which species need Distance Review, then set which fields are required to finish their tasks.</p>
+        <label class="settings-field"><span data-i18n>Species for Distance Review</span><div id="distance-species-picker" class="multi-select-picker"><select id="distance-species" class="multi-select" multiple size="8"></select></div></label>
+        <button id="save-distance-species" data-i18n>Save Distance species</button>
+        <div id="distance-requirements"></div>
+        </div>
+      </section>
+        </div>
+        </details>
+      <details class="settings-feature" id="tags-settings">
+        <summary><span class="settings-section-icon" data-lucide="tags" aria-hidden="true"></span><span data-i18n>Tags</span><span class="settings-disclosure-icon" data-lucide="chevron-right" aria-hidden="true"></span></summary>
+        <section class="settings-feature-content settings-card">
+        <p class="hint" data-i18n>Built-in tags</p>
+        <div id="settings-builtin-tags"></div>
+        <div class="settings-tags-custom-heading"><span data-i18n>Custom tags</span><button id="open-custom-tag-form" class="settings-action" type="button"><span data-lucide="plus" aria-hidden="true"></span><span data-i18n>Add tag to video…</span></button></div>
+        <div id="settings-tags"></div>
+        </section>
+      </details>
+      <details class="settings-feature" id="settings-thresholds">
+        <summary><span class="settings-section-icon" data-lucide="sliders-horizontal" aria-hidden="true"></span><span data-i18n>Blank Detection</span></summary>
+        <section class="settings-feature-content settings-card">
+        <p class="hint" data-i18n>Thresholds used to auto-classify videos as blank during review.</p>
+        <label class="settings-field"><span data-i18n>Blank probability threshold</span><span class="settings-threshold-slider"><input id="threshold-blank" type="range" min="0" max="1" step="0.01"><output id="threshold-blank-value" for="threshold-blank"></output></span></label>
+        <label class="settings-field"><span data-i18n>Max species confidence threshold</span><span class="settings-threshold-slider"><input id="threshold-species" type="range" min="0" max="1" step="0.01"><output id="threshold-species-value" for="threshold-species"></output></span></label>
+        <label class="settings-field"><span data-i18n>Object detection confidence threshold</span><span class="settings-threshold-slider"><input id="threshold-object" type="range" min="0" max="1" step="0.01"><output id="threshold-object-value" for="threshold-object"></output></span></label>
+        <button id="save-thresholds" class="settings-primary"><span data-lucide="check" aria-hidden="true"></span> <span data-i18n>Save</span></button>
+        </section>
+      </details>
+      <button id="settings-data-transfer" data-i18n>Import / Export</button>
+      <details class="settings-feature" id="user-settings">
+        <summary><span class="settings-section-icon" data-lucide="user-round" aria-hidden="true"></span><span data-i18n>User Management</span></summary>
+        <section class="settings-feature-content settings-card">
+          <p class="hint" data-i18n>Remove local annotator profiles with no saved annotations in any project. Profiles with annotations can't be deleted.</p>
+          <div id="settings-users"></div>
+        </section>
+      </details>
+      <details class="settings-feature" id="database-settings">
+        <summary><span class="settings-section-icon" data-lucide="database" aria-hidden="true"></span><span data-i18n>Database Management</span></summary>
+        <section class="settings-feature-content settings-card settings-database-content">
+        <div class="settings-database-row"><span data-i18n>Download Backup</span><button id="download-backup" data-i18n>Backup Now</button></div>
+        <div class="settings-database-row"><span data-i18n>Restore from Backup</span><button id="restore-backup"><span data-lucide="database-backup" aria-hidden="true"></span> <span data-i18n>Restore Backup</span></button></div>
+        <div class="settings-database-row"><span data-i18n>Delete Species AI Annotations</span><button id="delete-model-annotations" class="danger" data-i18n>Delete Species AI Annotations</button></div>
+        <div class="settings-database-row"><span data-i18n>Delete Distance AI Annotations</span><button id="delete-distance-ai" class="danger" data-i18n>Delete Distance AI Annotations</button></div>
+        <div class="settings-database-row"><span data-i18n>Reset Database</span><button id="reset-database" class="danger" data-i18n>Reset Database</button></div>
+        </section>
+      </details>
+      <dialog id="restore-backup-dialog" class="settings-dialog">
+        <form method="dialog" class="settings-dialog-content">
+          <h2 data-i18n>Restore from Backup</h2>
+          <label class="settings-field"><span data-i18n>Restore backup</span><select id="backup-list"></select></label>
+          <button id="restore-selected-backup" class="danger" type="button" data-i18n>Restore selected backup</button>
+          <hr>
+          <label class="settings-field"><span data-i18n>Upload backup</span><input id="backup-file" type="file" accept=".db,.gz"></label>
+          <button id="restore-upload" class="danger" type="button" data-i18n>Restore uploaded backup</button>
+          <div class="settings-dialog-actions"><button class="flat" value="cancel" data-i18n>Cancel</button></div>
+        </form>
+      </dialog>
+      <dialog id="custom-tag-dialog" class="settings-dialog settings-tag-dialog" aria-labelledby="custom-tag-title">
+        <form id="custom-tag-form" class="settings-dialog-content">
+          <h2 id="custom-tag-title" data-i18n>Add custom tag</h2>
+          <label class="settings-field"><span data-i18n>English name</span><input id="new-tag-en" required></label>
+          <label class="settings-field"><span data-i18n>French name</span><input id="new-tag-fr"></label>
+          <label class="settings-field"><span data-i18n>Tag icon</span><select id="new-tag-icon"></select></label>
+          <fieldset class="settings-tag-scope-field">
+            <legend data-i18n>Available in</legend>
+            <label><input id="new-tag-video" type="checkbox" checked> <span data-i18n>Video</span></label>
+            <label><input id="new-tag-species" type="checkbox"> <span data-i18n>Species individual</span></label>
+            <label><input id="new-tag-distance" type="checkbox"> <span data-i18n>Distance individual</span></label>
+          </fieldset>
+          <fieldset class="settings-tag-color-field">
+            <legend data-i18n>Choose a color</legend>
+            <div id="new-tag-colors" class="settings-tag-color-options" role="radiogroup" aria-label="Tag color" data-i18n-aria-label="Tag color"></div>
+            <div class="settings-tag-preview"><span id="new-tag-preview-swatch"></span><span id="new-tag-preview-icon"></span><span id="new-tag-preview-label" data-i18n>Tag preview</span></div>
+          </fieldset>
+          <div class="settings-dialog-actions">
+            <button id="cancel-custom-tag" class="flat" type="button" data-i18n>Cancel</button>
+            <button id="add-custom-tag" class="settings-primary" type="submit" data-i18n>Add tag</button>
+          </div>
+        </form>
+      </dialog>
+      </details>
+      <section class="settings-card settings-diagnostics">
+        <div class="settings-diagnostic-row"><span data-i18n>Log file</span><button id="download-log" class="flat"><span data-lucide="download" aria-hidden="true"></span> <span data-i18n>Download log</span></button></div>
+        <div class="settings-diagnostic-row"><span data-i18n>Check for updates</span><small id="settings-app-version"></small><a id="check-updates" class="settings-action" href="https://github.com/wild-chimpanzee-foundation/review-app/releases" target="_blank" rel="noreferrer"><span data-lucide="refresh-cw" aria-hidden="true"></span> <span data-i18n>Check now</span></a></div>
+      </section>
+    </div>
+  </section>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <form id="dialog-form">
+      <h2 id="dialog-title"></h2>
+      <div id="dialog-fields"></div>
+      <div class="dialog-actions">
+        <button id="dialog-cancel" class="flat" type="button" data-i18n>Cancel</button>
+        <button id="dialog-confirm" class="primary-action" type="submit" data-i18n>Confirm</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="login-dialog" aria-labelledby="login-title">
+    <form id="login-form">
+      <h2 id="login-title" data-i18n>Sign in</h2>
+      <label class="login-language"><span data-i18n>Language</span><select id="login-language" aria-label="Language" data-i18n-aria-label="Language"><option value="en" data-i18n>English</option><option value="fr" data-i18n>French</option></select></label>
+      <label id="login-username-label"><span data-i18n>Account</span> <select id="login-username" autocomplete="username" required></select></label>
+      <label id="login-password-label"><span data-i18n>Password</span> <input id="login-password" type="password" autocomplete="current-password" required></label>
+      <label id="register-display-name-label" hidden><span data-i18n>Display name</span> <input id="register-display-name" autocomplete="name" maxlength="120"></label>
+      <label id="register-password-label" hidden><span data-i18n>Password</span> <input id="register-password" type="password" autocomplete="new-password" minlength="4"></label>
+      <p id="register-hint" class="hint" hidden data-i18n>Username is created from your display name. An admin must assign projects in shared mode.</p>
+      <p id="login-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="login-mode" class="flat" type="button" data-i18n>Create an account</button>
+        <button id="login-submit" class="primary-action" type="submit" data-i18n>Sign in</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="admin-dialog" aria-labelledby="admin-title">
+    <h2 id="admin-title" data-i18n>Manage annotator accounts</h2>
+    <section class="admin-section">
+      <h3 data-i18n>Accounts</h3>
+      <div id="account-list"></div>
+    </section>
+    <details class="admin-section admin-legacy-section">
+      <summary data-i18n>Map a legacy annotator ID</summary>
+      <p class="hint" data-i18n>Connect saved work under an old name to an account.</p>
+      <form id="legacy-map-form">
+        <label><span data-i18n>Legacy ID</span> <select id="legacy-id" required></select></label>
+        <label><span data-i18n>Account</span> <select id="legacy-account" required></select></label>
+        <button class="primary-action" type="submit" data-i18n>Map ID</button>
+      </form>
+    </details>
+    <div class="dialog-actions"><button id="admin-close" class="flat" type="button" data-i18n>Close</button></div>
+  </dialog>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

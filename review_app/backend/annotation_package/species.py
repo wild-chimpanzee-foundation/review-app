@@ -15,6 +15,7 @@ from review_app.backend.db.models import (
     ObservationTag,
     ProjectSpecies,
     Species,
+    SpeciesObservationTag,
     Tag,
     VideoLabel,
     VideoTag,
@@ -23,7 +24,10 @@ from review_app.backend.db.models import (
 # Explicit v1 fields: schema evolution must not silently change the transfer contract.
 SPECIES_FIELDS = "scientific_name name_en name_fr group_en group_fr iucn inaturalist_url is_custom"
 BEHAVIOR_FIELDS = "key name_en name_fr is_custom"
-TAG_FIELDS = "key name_en name_fr color icon is_custom individual_eligible"
+TAG_FIELDS = (
+    "key name_en name_fr color icon is_custom individual_eligible video_eligible "
+    "species_individual_eligible distance_individual_eligible"
+)
 MEDIA_FIELDS = "camera_id created_at duration_sec latitude longitude is_missing"
 LABEL_FIELDS = "is_blank review_later labeled_by labeled_at"
 OBSERVATION_FIELDS = "observation_uuid count start_sec end_sec labeled_by labeled_at updated_at"
@@ -59,7 +63,21 @@ def used_vocabulary(work):
         "behaviors": {
             key for unit in work for row in unit["observations"] for key in row["behaviors"]
         },
-        "tags": {row["key"] for unit in work for row in unit["tags"]},
+        "tags": {
+            *[row["key"] for unit in work for row in unit["tags"]],
+            *[
+                row["key"]
+                for unit in work
+                for observation in unit["observations"]
+                for row in observation.get("individual_tags", [])
+            ],
+        },
+        "species_individual_tags": {
+            row["key"]
+            for unit in work
+            for observation in unit["observations"]
+            for row in observation.get("individual_tags", [])
+        },
     }
 
 
@@ -78,7 +96,15 @@ def vocabulary(session, context, work=None):
             if used is not None and value not in used[name]:
                 continue
             if value not in local:
-                row = model(**definition)
+                values = dict(definition)
+                if model is Tag and "video_eligible" not in values:
+                    legacy_eligible = bool(values.get("individual_eligible", False))
+                    values.update(
+                        video_eligible=True,
+                        species_individual_eligible=legacy_eligible,
+                        distance_individual_eligible=legacy_eligible,
+                    )
+                row = model(**values)
                 session.add(row)
                 session.flush()
                 local[value] = row.id
@@ -93,11 +119,20 @@ def restore_work(session, project_id, video_id, unit, vocab):
         for row in session.query(IndividualObservation).filter_by(video_id=video_id)
     }
     next_id = max(existing.values(), default=0) + 1
-    for model in (ObservationTag, IndividualObservation, VideoTag, VideoLabel):
+    for model in (
+        ObservationTag,
+        SpeciesObservationTag,
+        IndividualObservation,
+        VideoTag,
+        VideoLabel,
+    ):
         session.query(model).filter_by(video_id=video_id).delete(synchronize_session=False)
     session.flush()
     authors = {row.get("labeled_by") for row in unit["observations"]}
     authors.update(row["tagged_by"] for row in unit["tags"])
+    authors.update(
+        tag["tagged_by"] for row in unit["observations"] for tag in row.get("individual_tags", [])
+    )
     if unit["label"]:
         authors.add(unit["label"]["labeled_by"])
         label = {**unit["label"], "labeled_at": timestamp(unit["label"]["labeled_at"])}
@@ -109,7 +144,11 @@ def restore_work(session, project_id, video_id, unit, vocab):
         number = existing.get(source["observation_uuid"])
         if number is None:
             number, next_id = next_id, next_id + 1
-        row = {key: value for key, value in source.items() if key not in {"species", "behaviors"}}
+        row = {
+            key: value
+            for key, value in source.items()
+            if key not in {"species", "behaviors", "individual_tags"}
+        }
         for key in ("labeled_at", "updated_at"):
             row[key] = timestamp(row[key])
         session.add(
@@ -126,6 +165,16 @@ def restore_work(session, project_id, video_id, unit, vocab):
                 video_id=video_id, observation_id=number, behavior_id=vocab["behaviors"][key]
             )
             for key in source["behaviors"]
+        )
+        session.add_all(
+            SpeciesObservationTag(
+                video_id=video_id,
+                observation_id=number,
+                tag_id=vocab["tags"][tag["key"]],
+                tagged_by=tag["tagged_by"],
+                tagged_at=timestamp(tag["tagged_at"]),
+            )
+            for tag in source.get("individual_tags", [])
         )
     session.add_all(
         VideoTag(
@@ -197,6 +246,8 @@ def canonical(unit):
                 row[key] = timestamp(val).isoformat(timespec="microseconds")
         if "behaviors" in row:
             row["behaviors"] = sorted(row["behaviors"])
+        if "individual_tags" in row:
+            row["individual_tags"] = sorted(row["individual_tags"], key=lambda tag: tag["key"])
     value["observations"].sort(key=lambda row: row["observation_uuid"])
     value["tags"].sort(key=lambda row: row["key"])
     return value
@@ -208,6 +259,9 @@ def counts(unit):
         "labels": int(unit["label"] is not None),
         "observations": len(unit["observations"]),
         "behaviors": sum(len(row["behaviors"]) for row in unit["observations"]),
+        "species_individual_tags": sum(
+            len(row.get("individual_tags", [])) for row in unit["observations"]
+        ),
         "tags": len(unit["tags"]),
     }
 
@@ -222,6 +276,11 @@ def removals(before, after):
                 (row["observation_uuid"], key)
                 for row in unit["observations"]
                 for key in row["behaviors"]
+            },
+            "species_individual_tags": {
+                (row["observation_uuid"], tag["key"])
+                for row in unit["observations"]
+                for tag in row.get("individual_tags", [])
             },
             "tags": {row["key"] for row in unit["tags"]},
         }
@@ -254,6 +313,17 @@ def collect(session: Session, project, videos, roots) -> tuple[dict, list[dict]]
         observation_behaviors.setdefault((link.video_id, link.observation_id), []).append(
             behavior_keys[link.behavior_id]
         )
+    observation_individual_tags = {}
+    for link in session.query(SpeciesObservationTag).filter(
+        SpeciesObservationTag.video_id.in_(selected)
+    ):
+        observation_individual_tags.setdefault((link.video_id, link.observation_id), []).append(
+            {
+                "key": tag_keys[link.tag_id],
+                "tagged_by": link.tagged_by,
+                "tagged_at": fields(link, "tagged_at")["tagged_at"],
+            }
+        )
     observations = {}
     for row in (
         session.query(IndividualObservation)
@@ -265,6 +335,10 @@ def collect(session: Session, project, videos, roots) -> tuple[dict, list[dict]]
                 **fields(row, OBSERVATION_FIELDS),
                 "species": species_names.get(row.species_id),
                 "behaviors": sorted(observation_behaviors.get((row.video_id, row.id), [])),
+                "individual_tags": sorted(
+                    observation_individual_tags.get((row.video_id, row.id), []),
+                    key=lambda tag: tag["key"],
+                ),
             }
         )
     video_tags = {}

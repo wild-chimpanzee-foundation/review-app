@@ -7,9 +7,8 @@ These tests load the snapshot, run any pending migrations on it, and compare the
 result structurally (columns, primary keys, foreign keys, indexes, uniqueness)
 against a fresh create_all() database.
 
-If a test here fails after you added a migration, the migration produces a schema
-that differs from models.py — fix one of the two. After they agree, refresh the
-snapshot with: uv run python scripts/dump_schema_snapshot.py
+If a test here fails after you added a migration, align the migration and models.py.
+Preserve the published v22 snapshot so the upgrade path remains under test.
 """
 
 from __future__ import annotations
@@ -24,10 +23,9 @@ from sqlalchemy import create_engine, inspect
 
 SNAPSHOT = Path(__file__).parent / "fixtures" / "schema_snapshot.sql"
 
-REGEN_HINT = (
+PARITY_HINT = (
     "Migrated schema differs from models.py create_all() schema. "
-    "Fix the migration or the model so they agree, then regenerate the snapshot "
-    "with: uv run python scripts/dump_schema_snapshot.py"
+    "Align the migration and the model and preserve the published v22 snapshot."
 )
 
 
@@ -129,9 +127,9 @@ def test_snapshot_plus_migrations_matches_create_all(tmp_path):
     fresh = _schema(fresh_db)
     migrated = _schema(migrated_db)
 
-    assert sorted(fresh.keys()) == sorted(migrated.keys()), REGEN_HINT
+    assert sorted(fresh.keys()) == sorted(migrated.keys()), PARITY_HINT
     for table in fresh:
-        assert fresh[table] == migrated[table], f"Schema mismatch in {table!r}. {REGEN_HINT}"
+        assert fresh[table] == migrated[table], f"Schema mismatch in {table!r}. {PARITY_HINT}"
 
 
 @pytest.mark.parametrize(
@@ -157,7 +155,7 @@ def test_distance_checks_match_create_all(tmp_path, table):
             )
         finally:
             engine.dispose()
-    assert checks[0] == checks[1], REGEN_HINT
+    assert checks[0] == checks[1], PARITY_HINT
     assert checks[0], f"Missing CHECK constraints for {table}"
 
 
@@ -168,4 +166,4 @@ def test_snapshot_version_is_not_ahead_of_migrations(tmp_path):
 
     match = re.search(r"INSERT INTO _schema_version VALUES \((\d+)\);", SNAPSHOT.read_text())
     assert match, "snapshot is missing its _schema_version stamp"
-    assert int(match.group(1)) <= len(MIGRATIONS), REGEN_HINT
+    assert int(match.group(1)) <= len(MIGRATIONS), PARITY_HINT

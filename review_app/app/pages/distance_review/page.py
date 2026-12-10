@@ -108,9 +108,9 @@ from review_app.app.state import (
 from review_app.app.translations import t
 from review_app.app.utils import get_or_create_data_provider
 from review_app.backend.distance_timing import (
-    imported_sample_positions,
+    review_sample_frame_offset,
+    review_sample_seek_offset,
     sample_camera_time,
-    sample_frame_time,
 )
 from review_app.backend.path_matching import normalize_path_str
 from review_app.backend.provider.video import ProbeResult, _probe_frame_rate, _probe_video
@@ -158,7 +158,7 @@ class DistanceReviewPage:
         self.tag_options = {
             tag["id"]: self.all_tag_options[tag["id"]]
             for tag in tags
-            if tag["individual_eligible"]
+            if tag["distance_individual_eligible"]
         }
         self.queue: list[dict] = []
         self.index = 0
@@ -462,52 +462,14 @@ class DistanceReviewPage:
             self.animal_frame_rate = self.animal_frame_rates[path]
 
     def sample_frame_offset(self, offset_ms: int) -> float:
-        if self.review and self.review.get("alignment_mode") == "imported":
-            return imported_sample_positions(
-                self.review["imported_sample_times_s"], self.video["duration_sec"]
-            )[offset_ms]
-        if self.review and self.review.get("alignment_mode") == "simplified":
-            # Keep the selected even frame's phase in both directions. Legacy
-            # parity-only reviews retain their original playback grid.
-            anchor = self.review.get("clock_anchor_playback_ms")
-            return (
-                round(anchor + offset_ms - self.review["clock_anchor_offset_ms"], 9)
-                if anchor is not None
-                else float(offset_ms)
-            )
-        if self.review and self.review.get("clock_anchor_playback_ms") is not None:
-            if offset_ms == 0 and self.review.get("opening_even_second"):
-                return 0.0
-            anchor = self.review["clock_anchor_playback_ms"]
-            duration = self.video.get("duration_sec")
-            remaining = duration - anchor / 1000 if duration is not None else None
-            return round(
-                anchor
-                + sample_frame_time(
-                    offset_ms - self.review["clock_anchor_offset_ms"],
-                    self.animal_frame_rate,
-                    remaining,
-                )
-                * 1000,
-                9,
-            )
-        return round(
-            sample_frame_time(offset_ms, self.animal_frame_rate, self.video.get("duration_sec"))
-            * 1000,
-            9,
+        return review_sample_frame_offset(
+            self.review, offset_ms, self.animal_frame_rate, self.video.get("duration_sec")
         )
 
     def sample_seek_offset(self, offset_ms: int) -> float:
-        frame_ms = self.sample_frame_offset(offset_ms)
-        if self.review and self.review.get("alignment_mode") in {"simplified", "imported"}:
-            return frame_ms
-        # Seek ten microseconds inside the chosen frame to avoid browser rounding
-        # to its predecessor. This does not move to a later frame.
-        padding_ms = 0.01
-        duration = self.video.get("duration_sec")
-        if duration is not None and duration * 1000 > frame_ms:
-            padding_ms = min(padding_ms, (duration * 1000 - frame_ms) / 2)
-        return frame_ms + padding_ms if frame_ms else 0
+        return review_sample_seek_offset(
+            self.review, offset_ms, self.animal_frame_rate, self.video.get("duration_sec")
+        )
 
     def resume_sample(self) -> None:
         reviewed = self.reviewed_offsets()
@@ -1427,7 +1389,9 @@ class DistanceReviewPage:
         ui.button(
             icon="verified",
             on_click=self.clock_dialog,
-        ).props("flat round dense").tooltip(self.clock_description())
+        ).props('flat round dense data-testid="distance-clock-open"').tooltip(
+            self.clock_description()
+        )
 
     def clock_description(self) -> str:
         if self.review.get("alignment_mode") == "imported":

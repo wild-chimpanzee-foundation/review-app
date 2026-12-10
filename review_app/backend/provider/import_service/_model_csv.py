@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import logging
 import time
 import uuid
@@ -63,25 +65,54 @@ class ModelCsvBase:
 class ModelCsvMixin(ImportSharedMixin):
     """Import of model annotation CSVs and export of stored model annotations."""
 
-    def get_csv_templates(self) -> dict[str, str]:
+    def get_csv_templates(self, active_project_id: str | None = None) -> dict[str, str]:
         with self.engine.connect() as conn:
-            videos_df = pd.read_sql(text("SELECT video_path FROM videos LIMIT 10"), conn)
+            sample_paths = conn.scalars(
+                text(
+                    "SELECT video_path FROM videos "
+                    "WHERE :project IS NULL OR project_id = :project LIMIT 3"
+                ),
+                {"project": active_project_id},
+            ).all()
 
-        if not videos_df.empty:
-            sample_paths = videos_df["video_path"].tolist()
-            rows = [f"{p},species,species_model_a,deer,,0.92,0,12.0" for p in sample_paths[:3]]
-            rows.append(
-                f"{sample_paths[0] if sample_paths else 'path/to/video.mp4'},behavior,behavior_model_a,reacts_to_camera,,0.83,0,12.0"
-            )
-            rows.append(
-                f"{sample_paths[1] if len(sample_paths) > 1 else 'path/to/video2.mp4'},blank_non_blank,blank_model,blank,,0.98,0,"
-            )
-            template = "video_path,annotation_type,model_name,value_text,value_num,probability,t_start_sec,t_end_sec\n"
-            template += "\n".join(rows)
-        else:
-            template = CSV_TEMPLATES["model_annotations"]
+        if not sample_paths:
+            return {"model_annotations": CSV_TEMPLATES["model_annotations"]}
 
-        return {"model_annotations": template}
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(
+            [
+                "video_path",
+                "annotation_type",
+                "model_name",
+                "value_text",
+                "value_num",
+                "probability",
+                "t_start_sec",
+                "t_end_sec",
+            ]
+        )
+        writer.writerows(
+            (path, "species", "species_model_a", "deer", "", 0.92, 0, 12.0)
+            for path in sample_paths
+        )
+        writer.writerow(
+            [
+                sample_paths[0],
+                "behavior",
+                "behavior_model_a",
+                "reacts_to_camera",
+                "",
+                0.83,
+                0,
+                12.0,
+            ]
+        )
+        if len(sample_paths) > 1:
+            writer.writerow(
+                [sample_paths[1], "blank_non_blank", "blank_model", "blank", "", 0.98, 0, ""]
+            )
+        return {"model_annotations": output.getvalue()}
 
     def normalize_model_csv_with_mapping(
         self,

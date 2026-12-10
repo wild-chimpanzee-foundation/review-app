@@ -583,9 +583,7 @@ class VideoMixin(ProviderBase):
                 session.commit()
                 return TranscodeResult(False, error=f"File not found on disk: {input_path}")
 
-            from review_app.app.config import get_user_data_dir
-
-            tmp_dir = get_user_data_dir() / "transcoded_cache"
+            tmp_dir = self.db_dir / "transcoded_cache"
             tmp_dir.mkdir(parents=True, exist_ok=True)
             sidecar_path = tmp_dir / transcoded_cache_filename(video_id)
 

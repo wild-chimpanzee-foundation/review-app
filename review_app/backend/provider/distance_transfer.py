@@ -393,7 +393,7 @@ def _validate_tables(tables, *, require_same_reference_root=True):
                 raise ValueError("Invalid individual tag attribution")
             if (
                 tag["key"] not in tags
-                or not tags[tag["key"]]["individual_eligible"]
+                or not tags[tag["key"]]["distance_individual_eligible"]
                 or tag["key"] in seen
             ):
                 raise ValueError("Invalid or duplicate individual tag")

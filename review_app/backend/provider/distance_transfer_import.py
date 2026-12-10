@@ -191,7 +191,7 @@ def plan_import(session, project_id, manifest, tables, root_map):
                 refs[frame_id] = reference_plan
             for tag in {tag["key"] for row in individuals for tag in row["tags"]}:
                 local = session.query(Tag).filter_by(key=tag).one_or_none()
-                if local is not None and not local.individual_eligible:
+                if local is not None and not local.distance_individual_eligible:
                     raise ValueError(f"Local tag is not eligible for individuals: {tag}")
             plan.update(
                 task=task,

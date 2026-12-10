@@ -228,8 +228,11 @@ def tag_selector(
 
 @ui.refreshable
 async def render_video_tags(video_id: str, dp, annotator: str | None):
-    all_tags = sorted(dp.get_all_tags(), key=_tag_label)
     active_keys = set(await run.io_bound(dp.get_video_tags, video_id))
+    all_tags = sorted(
+        [tag for tag in dp.get_all_tags() if tag["video_eligible"] or tag["key"] in active_keys],
+        key=_tag_label,
+    )
 
     async def on_toggle(tag_key: str):
         await run.io_bound(dp.toggle_video_tag, video_id, tag_key, annotator)

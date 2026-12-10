@@ -122,6 +122,7 @@ def _annotation_csv_review(
         return {
             "video_id": video_id,
             "selections": selections,
+            "preserve_observation_attribution": True,
             "is_blank": None,
             "labeled_by": None,
         }, skipped_observations
@@ -531,8 +532,10 @@ class AnnotationsCsvMixin(ImportSharedMixin):
                     continue
                 incoming_ids.add(existing_id)
                 key = (video_id, existing_id)
-                incoming_behaviors = set(selection["tag_ids"])
-                tags_changed = incoming_behaviors != existing_behaviors.get(key, set())
+                incoming_behaviors = selection["tag_ids"]
+                tags_changed = incoming_behaviors is not None and set(
+                    incoming_behaviors
+                ) != existing_behaviors.get(key, set())
                 if tags_changed:
                     obs_behavior_changes += 1
                 fields_changed = observation_fields_changed(

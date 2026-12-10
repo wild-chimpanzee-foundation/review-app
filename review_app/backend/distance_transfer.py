@@ -27,7 +27,7 @@ from review_app.backend.db.models import (
 )
 
 FORMAT = "review-app.distance-manual"
-VERSION = 1
+VERSION = 2
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
 
@@ -86,6 +86,15 @@ SCHEMAS = {
         "id scientific_name name_en name_fr group_en group_fr iucn inaturalist_url is_custom",
     ),
     "behaviors": _columns(Behavior, "id key name_en name_fr is_custom"),
+    "tags": _columns(
+        Tag,
+        "id key name_en name_fr color icon is_custom individual_eligible video_eligible "
+        "species_individual_eligible distance_individual_eligible",
+    ),
+}
+
+LEGACY_SCHEMAS = {
+    **SCHEMAS,
     "tags": _columns(Tag, "id key name_en name_fr color icon is_custom individual_eligible"),
 }
 
@@ -176,7 +185,7 @@ def decode_archive(data: bytes) -> tuple[dict, dict[str, list[dict]]]:
                 not isinstance(manifest, dict)
                 or manifest.get("format") != FORMAT
                 or type(manifest.get("version")) is not int
-                or manifest["version"] != VERSION
+                or manifest["version"] not in {1, VERSION}
             ):
                 raise ValueError("Unsupported manual Distance archive format/version")
             # JSON masks/history can exceed csv's small default cell limit. Only
@@ -184,7 +193,8 @@ def decode_archive(data: bytes) -> tuple[dict, dict[str, list[dict]]]:
             if csv.field_size_limit() < MAX_UNCOMPRESSED_BYTES:
                 csv.field_size_limit(MAX_UNCOMPRESSED_BYTES)
             tables = {}
-            for name, schema in SCHEMAS.items():
+            schemas = SCHEMAS if manifest["version"] == VERSION else LEGACY_SCHEMAS
+            for name, schema in schemas.items():
                 reader = csv.DictReader(
                     io.StringIO(archive.read(f"{name}.tsv").decode("utf-8-sig"), newline=""),
                     delimiter="\t",
@@ -197,9 +207,17 @@ def decode_archive(data: bytes) -> tuple[dict, dict[str, list[dict]]]:
                     if None in row or None in row.values():
                         raise ValueError(f"Wrong field count in {name}.tsv at row {line}")
                     try:
-                        tables[name].append(
-                            {key: _decode_value(value, schema[key]) for key, value in row.items()}
-                        )
+                        decoded = {
+                            key: _decode_value(value, schema[key]) for key, value in row.items()
+                        }
+                        if name == "tags" and manifest["version"] == 1:
+                            eligible = decoded["individual_eligible"]
+                            decoded.update(
+                                video_eligible=True,
+                                species_individual_eligible=eligible,
+                                distance_individual_eligible=eligible,
+                            )
+                        tables[name].append(decoded)
                     except (ValueError, TypeError) as exc:
                         raise ValueError(f"Invalid {name}.tsv row {line}: {exc}") from exc
             return manifest, tables

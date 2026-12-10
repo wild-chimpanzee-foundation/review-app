@@ -1233,3 +1233,66 @@ def test_missing_predictions_are_pending_absent_for_every_individual(distance_da
     confirmed = next(r for r in imported_state(distance_data)["samples"] if r["id"] == first["id"])
     assert confirmed["status"] == "skipped"
     assert confirmed["ai_original"] == first["ai_original"]
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_browser_package_import_preview_confirm_and_inspect(
+    distance_data, ai_package, monkeypatch, shared
+):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from review_app.lan import access, distance_ai_import_api
+
+    dp, project_id = distance_data["dp"], distance_data["project"].id
+    app = FastAPI()
+    role = "annotator"
+
+    @app.middleware("http")
+    async def set_account(request, call_next):
+        request.state.account = type("Account", (), {"role": role})()
+        return await call_next(request)
+
+    monkeypatch.setattr(access, "account_projects", lambda *_: {project_id})
+    app.include_router(
+        distance_ai_import_api.build_distance_ai_import_router(lambda: dp, shared=shared)
+    )
+    client = TestClient(app)
+    url = f"/api/distance-ai-import/{project_id}"
+    files = {"file": ("distance.zip", package_zip(ai_package), "application/zip")}
+
+    if shared:
+        assert client.get(f"{url}/runs").status_code == 403
+        assert client.post(f"{url}/preview", files=files).status_code == 403
+        assert client.post(f"{url}/apply", files=files).status_code == 403
+        role = "admin"
+
+    preview = client.post(f"{url}/preview", files=files)
+    assert preview.json()["predictions"] == 2
+    assert client.get(f"{url}/runs").json() == []
+    first = client.post(f"{url}/apply", files=files)
+    assert first.status_code == 200
+    import_id = first.json()["import_id"]
+    assert client.post(f"{url}/apply", files=files).json()["import_id"] == import_id
+    original = client.get(f"{url}/runs/{import_id}").json()
+    assert original["rows"][0]["time_s"] == 1.250000001
+    assert original["rows"][0]["mask_path"] == "masks/animal.json"
+
+    ai_package["manifest.json"]["run_id"] = "run-2"
+    ai_package["reference_frames.csv"][0]["time_s"] = "2.125375"
+    changed = {"file": ("distance.zip", package_zip(ai_package), "application/zip")}
+    preview = client.post(f"{url}/preview", files=changed).json()
+    assert preview["replace_video_ids"] == [distance_data["videos"][0]]
+    assert preview["reference_conflicts"]
+    options = {
+        "replace_video_ids": preview["replace_video_ids"],
+        "reference_overwrite_token": preview["reference_overwrite_token"],
+    }
+    assert client.post(f"{url}/apply", files=changed).status_code == 422
+    stale = client.post(
+        f"{url}/apply", files=changed, data={**options, "reference_overwrite_token": "stale"}
+    )
+    assert stale.status_code == 409
+    assert len(client.get(f"{url}/runs").json()) == 1
+    assert client.post(f"{url}/apply", files=changed, data=options).status_code == 200
+    assert len(client.get(f"{url}/runs").json()) == 2
+    assert client.get(f"{url}/runs/{import_id}").json() == original

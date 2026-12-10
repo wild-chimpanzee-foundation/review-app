@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import text
@@ -30,6 +31,10 @@ _ANNOTATOR_WORK_SOURCES = (
 _ANNOTATOR_WORK_SQL = " UNION ALL ".join(
     f"SELECT {column} AS name FROM {table}" for table, column in _ANNOTATOR_WORK_SOURCES
 )
+
+
+def safe_species_export_folder(name: str) -> str:
+    return re.sub(r'[<>:"/\\|?*\s]+', "_", name).strip("_.") or "unknown"
 
 
 def write_video_allocations(conn, project_id, allocations, cleared):
@@ -804,6 +809,36 @@ class AssignmentMixin(ProviderBase):
         )
         return results
 
+    def get_species_video_export_sources(
+        self, project_id: str, species_names: list[str], *, include_missing: bool = False
+    ):
+        """Return the annotated video rows and registered roots used by Species export."""
+        from pathlib import Path
+
+        selected_species = list(dict.fromkeys(str(name) for name in species_names if name))
+        if not selected_species:
+            raise ValueError("Select at least one species to export.")
+        dirs = self.get_project_dirs(project_id)
+        if not dirs:
+            raise RuntimeError("Project has no video directory configured.")
+        project_roots = [Path(normalize_path_str(directory.path)) for directory in dirs]
+        params: dict = {"pid": project_id, "include_missing": include_missing}
+        species_filter = bind_id_list(params, "species_names", selected_species)
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text(f"""
+                    SELECT DISTINCT s.scientific_name, v.video_id, v.video_path, v.is_missing
+                    FROM individual_observations io
+                    JOIN species s ON s.id = io.species_id
+                    JOIN videos v ON v.video_id = io.video_id
+                    WHERE v.project_id = :pid AND (:include_missing OR v.is_missing = 0)
+                      AND s.scientific_name IN {species_filter}
+                    ORDER BY s.scientific_name, v.video_path
+                """),
+                params,
+            ).fetchall()
+        return selected_species, project_roots, rows
+
     def export_videos_by_species(
         self,
         project_id: str,
@@ -814,49 +849,24 @@ class AssignmentMixin(ProviderBase):
         output_dir: str | None = None,
     ) -> dict:
         """Copy manually annotated videos into one folder per selected species."""
-        import re
         import shutil
         from concurrent.futures import ThreadPoolExecutor, as_completed
         from pathlib import Path
 
-        selected_species = list(dict.fromkeys(str(name) for name in species_names if name))
-        if not selected_species:
-            raise ValueError("Select at least one species to export.")
-
-        dirs = self.get_project_dirs(project_id)
-        if not dirs:
-            raise RuntimeError("Project has no video directory configured.")
-        project_roots = [Path(normalize_path_str(directory.path)) for directory in dirs]
+        selected_species, project_roots, rows = self.get_species_video_export_sources(
+            project_id, species_names
+        )
         # Keep generated copies outside the recursively scanned video tree;
         # otherwise the next project sync would add them as new videos.
         default_exports_root = project_roots[0].parent / f"{project_roots[0].name}_species_exports"
         exports_root = Path(output_dir) if output_dir else default_exports_root
         export_dir = exports_root / datetime.now().strftime("species_export_%Y-%m-%d_%H-%M-%S_%f")
 
-        params: dict = {"pid": project_id}
-        species_filter = bind_id_list(params, "species_names", selected_species)
-        with self.engine.connect() as conn:
-            rows = conn.execute(
-                text(f"""
-                    SELECT DISTINCT s.scientific_name, v.video_id, v.video_path
-                    FROM individual_observations io
-                    JOIN species s ON s.id = io.species_id
-                    JOIN videos v ON v.video_id = io.video_id
-                    WHERE v.project_id = :pid AND v.is_missing = 0
-                      AND s.scientific_name IN {species_filter}
-                    ORDER BY s.scientific_name, v.video_path
-                """),
-                params,
-            ).fetchall()
-
-        def safe_folder(name: str) -> str:
-            return re.sub(r'[<>:"/\\|?*\s]+', "_", name).strip("_") or "unknown"
-
         folder_names = species_folder_names or {}
         copy_tasks: list[tuple[Path, Path]] = []
         species_counts = {name: 0 for name in selected_species}
         missing_count = 0
-        for species_name, _video_id, video_path in rows:
+        for species_name, _video_id, video_path, _missing in rows:
             src = Path(normalize_path_str(video_path))
             if not src.is_file():
                 missing_count += 1
@@ -870,7 +880,7 @@ class AssignmentMixin(ProviderBase):
                     continue
             if rel is None:
                 rel = Path(src.name)
-            species_dir = safe_folder(folder_names.get(species_name, species_name))
+            species_dir = safe_species_export_folder(folder_names.get(species_name, species_name))
             copy_tasks.append((src, export_dir / species_dir / rel))
             species_counts[species_name] += 1
 

@@ -87,8 +87,8 @@ class RestoreCorruptError(BackupError):
     user_message_key: str = "restore_error_corrupt"
 
 
-def get_backup_dir() -> Path:
-    backup_dir = get_user_data_dir() / "backups"
+def get_backup_dir(data_dir: Path | None = None) -> Path:
+    backup_dir = (data_dir or get_user_data_dir()) / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)
     return backup_dir
 
@@ -125,12 +125,12 @@ def read_schema_version(db_path: Path) -> int | None:
         return None
 
 
-def _validate_backup_path(path: Path) -> None:
+def _validate_backup_path(path: Path, backup_dir: Path | None = None) -> None:
     s = str(path)
     if "\n" in s or "\0" in s:
         raise BackupCopyError(f"invalid backup path: {path!r}")
-    backup_dir = get_backup_dir().resolve()
-    if path.resolve().parent != backup_dir:
+    root = (backup_dir or get_backup_dir()).resolve()
+    if path.resolve().parent != root:
         raise BackupCopyError(f"backup path outside backup dir: {path}")
 
 
@@ -188,7 +188,12 @@ def _compress_backup(raw_db: Path, backup_path: Path, auto_prune: bool) -> Path:
 
 
 def create_backup(
-    reason: str = "auto", auto_prune: bool = True, compress: BackupCompression = "sync"
+    reason: str = "auto",
+    auto_prune: bool = True,
+    compress: BackupCompression = "sync",
+    *,
+    db_path: Path | None = None,
+    backup_dir: Path | None = None,
 ) -> Path:
     """Create a VACUUM INTO backup of the live DB. Raises on any failure.
 
@@ -200,13 +205,14 @@ def create_backup(
     """
     _t0 = time.monotonic()
     with _restore_lock:
-        db_path = get_user_data_dir() / DEFAULT_DB_FILENAME
+        db_path = db_path or get_user_data_dir() / DEFAULT_DB_FILENAME
         if not db_path.exists():
             raise BackupDBNotFoundError(str(db_path))
 
         schema_version = read_schema_version(db_path) or 0
         timestamp = datetime.now(timezone.utc).strftime(BACKUP_TIMESTAMP_FORMAT)
-        backup_dir = get_backup_dir()
+        backup_dir = get_backup_dir() if backup_dir is None else backup_dir
+        backup_dir.mkdir(parents=True, exist_ok=True)
 
         base_name = f"review_backup_{timestamp}_v{schema_version}"
         backup_path = backup_dir / f"{base_name}.db.gz"
@@ -215,7 +221,7 @@ def create_backup(
             sequence += 1
             backup_path = backup_dir / f"{base_name}_{sequence}.db.gz"
 
-        _validate_backup_path(backup_path)
+        _validate_backup_path(backup_path, backup_dir)
         raw_db = backup_path.with_suffix("")
         snapshot = raw_db.with_suffix(".db.snapshot.tmp")
         try:
@@ -311,9 +317,9 @@ def _preferred_backups(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(snapshots.values())
 
 
-def list_backups() -> list[dict[str, Any]]:
+def list_backups(backup_dir: Path | None = None) -> list[dict[str, Any]]:
     """List one entry per snapshot, preferring its compressed copy if available."""
-    return _preferred_backups(_list_backup_files(get_backup_dir()))
+    return _preferred_backups(_list_backup_files(backup_dir or get_backup_dir()))
 
 
 def prune_backups(*, backup_dir: Path | None = None) -> int:
@@ -370,6 +376,8 @@ def backup_if_stale(
     reason: str = "auto",
     compress: BackupCompression = "background",
     raise_on_error: bool = False,
+    *,
+    data_dir: Path | None = None,
 ) -> bool:
     """Create a backup only if no backup exists within max_age_seconds.
 
@@ -380,13 +388,20 @@ def backup_if_stale(
     Safety-net path (pre-import, pre-update, shutdown): compression runs in the
     background so the caller only waits for the VACUUM INTO unless ``compress`` is
     explicitly set to ``"sync"``."""
-    backups = list_backups()
+    data_dir = data_dir if data_dir is not None else get_user_data_dir()
+    backup_dir = get_backup_dir(data_dir)
+    backups = list_backups(backup_dir)
     if backups:
         age = (datetime.now(timezone.utc) - backups[0]["timestamp"]).total_seconds()
         if age < max_age_seconds:
             return False
     try:
-        create_backup(reason=reason, compress=compress)
+        create_backup(
+            reason=reason,
+            compress=compress,
+            db_path=data_dir / DEFAULT_DB_FILENAME,
+            backup_dir=backup_dir,
+        )
         return True
     except BackupError:
         if raise_on_error:
@@ -433,16 +448,15 @@ def _prepare_restore(staging: Path, maximum_version: int | None) -> None:
             raise RestoreCopyError(str(exc)) from exc
 
 
-def _open_restore_source(path: Path):
+def _open_restore_source(path: Path, backup_dir: Path):
     try:
         return path.open("rb")
     except FileNotFoundError as exc:
         # A listed raw snapshot may finish compressing before the user selects it.
-        managed_dir = get_user_data_dir() / "backups"
         if (
             path.suffix == ".db"
             and _parse_backup_meta(path.name) is not None
-            and path.parent.resolve() == managed_dir.resolve()
+            and path.parent.resolve() == backup_dir.resolve()
         ):
             try:
                 return path.with_suffix(".db.gz").open("rb")
@@ -452,13 +466,13 @@ def _open_restore_source(path: Path):
 
 
 @contextmanager
-def _staged_restore(source: Path, db_path: Path):
+def _staged_restore(source: Path, db_path: Path, backup_dir: Path):
     _validate_restore_source(source)
     staging = None
     try:
         try:
             with (
-                _open_restore_source(source) as original,
+                _open_restore_source(source, backup_dir) as original,
                 tempfile.NamedTemporaryFile(
                     dir=db_path.parent,
                     prefix=f".{db_path.name}.",
@@ -509,16 +523,16 @@ def _rollback_path(db_path: Path) -> Path:
     return db_path.with_suffix(".db.rollback")
 
 
-def recover_interrupted_restore() -> None:
+def recover_interrupted_restore(*, db_path: Path | None = None) -> None:
     """Restore the original database before opening any app connections."""
-    db_path = get_user_data_dir() / DEFAULT_DB_FILENAME
+    db_path = db_path if db_path is not None else get_user_data_dir() / DEFAULT_DB_FILENAME
     rollback = _rollback_path(db_path)
     if rollback.exists():
         _install_staged_db(rollback, db_path)
         logger.warning("Reinstated the database after an incomplete restore")
 
 
-def _preserve_live_database(db_path: Path, rollback: Path) -> None:
+def _preserve_live_database(db_path: Path, rollback: Path, backup_dir: Path) -> None:
     try:
         if any(Path(str(db_path) + ext).exists() for ext in ("-wal", "-journal")):
             with closing(sqlite3.connect(str(db_path))) as con:
@@ -526,7 +540,7 @@ def _preserve_live_database(db_path: Path, rollback: Path) -> None:
                 busy, _, _ = con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
                 if busy:
                     raise RestoreCopyError("Live database WAL is busy")
-        with _staged_restore(db_path, db_path) as snapshot:
+        with _staged_restore(db_path, db_path, backup_dir) as snapshot:
             os.replace(snapshot, rollback)
             _sync_directory(db_path.parent)
     except (OSError, sqlite3.Error) as exc:
@@ -539,15 +553,18 @@ def restore_backup[T](
     *,
     reopen: Callable[[], T],
     close: Callable[[T], None] | None = None,
+    db_path: Path | None = None,
+    backup_dir: Path | None = None,
 ) -> T:
     """Validate, install and reopen a backup with the live connections closed."""
     with _restore_lock:
-        db_path = get_user_data_dir() / DEFAULT_DB_FILENAME
+        db_path = db_path or get_user_data_dir() / DEFAULT_DB_FILENAME
+        backup_dir = backup_dir if backup_dir is not None else db_path.parent / "backups"
         rollback = _rollback_path(db_path)
         if rollback.exists():
             raise RestoreRecoveryError("An interrupted restore must be recovered before retrying")
 
-        with _staged_restore(backup_path, db_path) as staging:
+        with _staged_restore(backup_path, db_path, backup_dir) as staging:
             _prepare_restore(staging, app_schema_version)
             live_exists = db_path.exists()
             live_version = read_schema_version(db_path) if live_exists else None
@@ -555,8 +572,9 @@ def restore_backup[T](
             archive = None
             if live_exists:
                 try:
+                    backup_dir.mkdir(parents=True, exist_ok=True)
                     timestamp = datetime.now(timezone.utc).strftime(BACKUP_TIMESTAMP_FORMAT)
-                    archive = get_backup_dir() / (
+                    archive = backup_dir / (
                         f"review_backup_{timestamp}_v{live_version or 0}_{time.time_ns()}.db"
                     )
                 except OSError as exc:
@@ -564,12 +582,12 @@ def restore_backup[T](
 
             try:
                 if live_exists:
-                    _preserve_live_database(db_path, rollback)
+                    _preserve_live_database(db_path, rollback, backup_dir)
                 _install_staged_db(staging, db_path)
                 reopened = reopen()
             except Exception:
                 try:
-                    recover_interrupted_restore()
+                    recover_interrupted_restore(db_path=db_path)
                     if not live_exists:
                         for ext in SIDE_CAR_EXTS:
                             Path(str(db_path) + ext).unlink(missing_ok=True)
@@ -587,7 +605,7 @@ def restore_backup[T](
                     try:
                         if close is not None:
                             close(reopened)
-                        recover_interrupted_restore()
+                        recover_interrupted_restore(db_path=db_path)
                     except Exception as recovery_error:
                         logger.exception("Could not roll back the unfinalized restore")
                         raise RestoreRecoveryError(str(recovery_error)) from recovery_error

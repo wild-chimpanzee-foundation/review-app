@@ -913,6 +913,7 @@ class DeploymentMixin(ProviderBase):
     def get_deployment_comparison_clips(self, project_id, deployment_id):
         """List ordinary clips by path, with available footage first."""
         with self.Session() as session:
+            locations = _StoredLocations(_roots(session, project_id))
             rows = (
                 self._comparison_clips(session, project_id, deployment_id)
                 .with_entities(Video.video_id, Video.video_path, Video.is_missing)
@@ -924,6 +925,7 @@ class DeploymentMixin(ProviderBase):
                     "video_path": path,
                     "filename": Path(normalize_path_str(path)).name,
                     "missing": bool(missing),
+                    "folder": locations.locate(path)[1],
                 }
                 for identifier, path, missing in rows
             ]

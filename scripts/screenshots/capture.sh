@@ -41,9 +41,8 @@ trap cleanup EXIT
 
 launch_app() { # $1 = XDG_DATA_HOME
   echo "==> Launching app on ${BASE_URL}"
-  # No DISPLAY in headless => the show=True browser-open is a silent no-op.
   XDG_DATA_HOME="$1" uv run python -m review_app.app.entry_point \
-    --port "$PORT" --host 127.0.0.1 >"${ROOT}/app.log" 2>&1 &
+    --no-browser --port "$PORT" --host 127.0.0.1 >"${ROOT}/app.log" 2>&1 &
   APP_PID=$!
   for _ in $(seq 1 60); do
     curl -fsS "${BASE_URL}/" >/dev/null 2>&1 && return 0

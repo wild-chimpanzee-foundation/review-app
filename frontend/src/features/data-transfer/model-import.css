@@ -1,0 +1,60 @@
+.model-import-dialog {
+  width: min(940px, calc(100vw - 2rem));
+  max-height: min(90vh, 960px);
+  overflow: auto;
+}
+
+.model-import-dialog > label,
+.model-import-dialog #model-import-wide-options > label {
+  display: grid;
+  gap: .35rem;
+  margin: .75rem 0;
+}
+
+.model-import-match {
+  display: flex !important;
+  align-items: center;
+  gap: .55rem !important;
+}
+
+.model-import-mapping-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(100px, 1fr)) auto;
+  align-items: end;
+  gap: .5rem;
+  margin: .75rem 0;
+}
+
+.model-import-mapping-row label {
+  display: grid;
+  gap: .3rem;
+  min-width: 0;
+  font-size: .82rem;
+}
+
+.model-import-mapping-row input,
+.model-import-mapping-row select,
+.model-import-dialog select {
+  min-width: 0;
+  width: 100%;
+}
+
+.model-import-species-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(180px, 2fr);
+  gap: .75rem;
+  align-items: center;
+  margin: .5rem 0;
+}
+
+#model-import-errors {
+  margin: .75rem 0;
+  max-height: 240px;
+  overflow: auto;
+}
+
+@media (max-width: 720px) {
+  .model-import-mapping-row {
+    grid-template-columns: repeat(2, minmax(100px, 1fr));
+  }
+}

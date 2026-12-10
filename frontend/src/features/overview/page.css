@@ -1,0 +1,178 @@
+.overview-page {
+  width: 100%;
+  max-width: none;
+  padding: 40px;
+  gap: 22px;
+}
+
+.overview-heading h1 {
+  color: var(--blue);
+  font-size: 24px;
+  font-weight: 400;
+}
+
+.overview-actions { gap: 8px; }
+.overview-actions button { min-height: 34px; }
+.overview-working-assignment #overview-assignment-continue {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
+.overview-summary {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.overview-stat {
+  min-height: 102px;
+  padding: 16px;
+  justify-items: start;
+  align-content: start;
+  gap: 2px;
+  border-radius: 10px;
+  box-shadow: none;
+  text-align: left;
+}
+
+.overview-stat strong {
+  font-size: 24px;
+  line-height: 1.25;
+}
+
+.overview-stat span { font-size: 14px; }
+.overview-stat.is-invalid strong { color: #f33; }
+.overview-stat.is-unprobed strong { color: #e58b00; }
+
+.overview-card {
+  padding: 16px;
+  gap: 12px;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.overview-card h2 { font-size: 16px; }
+.overview-annotation-bar { height: 12px; }
+.overview-annotation-legend { gap: 14px; }
+
+.overview-species th,
+.overview-species td { padding: 6px 8px; }
+.overview-species thead th {
+  font-size: 14px;
+  font-weight: 600;
+}
+.overview-species th:first-child { width: 50%; }
+.overview-species th:nth-child(2),
+.overview-species td:nth-child(2) { width: 110px; }
+.overview-species td:nth-child(2) { text-align: left; }
+.overview-species td:nth-child(3) { min-width: 200px; }
+.overview-species-name,
+.overview-distance-open { font-size: 14px; }
+.overview-scientific-name { font-size: 12px; }
+
+@media (max-width: 900px) {
+  .overview-page { padding: 24px; }
+  .overview-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (max-width: 560px) {
+  .overview-page { padding: 16px; }
+  .overview-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview-heading { align-items: flex-start; }
+  .overview-actions { flex-wrap: wrap; justify-content: flex-end; }
+}
+
+.overview-heading { justify-content: flex-start; gap: 26px; }
+.overview-summary { align-items: start; margin-top: 18px; margin-bottom: 18px; }
+.overview-stat { gap: 16px; }
+.overview-stat strong { font-weight: 500; }
+.overview-stat:has(strong br) { text-align: center; }
+.overview-card:has(.overview-annotation-bar) { gap: 34px; margin-bottom: 18px; }
+.overview-species th:first-child { width: auto; }
+.overview-species thead th { color: var(--muted); font-weight: 400; }
+.overview-species td:nth-child(2) { text-align: right; padding-right: 24px; }
+.overview-species td:nth-child(3) { min-width: 190px; width: 190px; }
+.overview-progress-detail { grid-template-columns: max-content minmax(50px, 1fr); align-items: center; gap: 2px 8px; }
+.overview-progress-detail small { grid-column: 1 / -1; line-height: 1.2; }
+
+.overview-deployments {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding: 2px 2px 8px;
+  scrollbar-width: thin;
+}
+.overview-deployment {
+  flex: 0 0 280px;
+  min-width: 0;
+  gap: 6px;
+  padding: 10px;
+  overflow: hidden;
+}
+.overview-deployment-thumbnail {
+  display: block;
+  width: 100%;
+  height: 132px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--line);
+}
+.overview-deployment > strong {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.overview-deployment > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.overview-deployment .overview-progress { min-width: 0; }
+.overview-deployment-link { display: grid; gap: 12px; color: inherit; text-decoration: none; }
+.overview-deployment-link strong { font-weight: 500; overflow-wrap: anywhere; }
+.overview-deployment-progress { display: flex; justify-content: space-between; gap: 8px; }
+#overview-view-deployments { padding: 0; text-decoration: underline; }
+
+#transfer-page { max-width: 1000px; }
+#transfer-page .dialog-field { max-width: 420px; }
+#transfer-distance { display: grid; gap: 12px; justify-items: start; width: 100%; }
+#transfer-scope { width: 100%; overflow-wrap: anywhere; }
+#transfer-status:empty, #transfer-scope:empty { display: none; }
+.transfer-task-list { display: grid; gap: 8px; max-height: 340px; overflow: auto; padding: 8px 0; }
+.transfer-task-list label { display: flex; gap: 8px; align-items: baseline; }
+
+#transfer-metadata-panel { justify-items: start; }
+.metadata-mapping { display: grid; width: 100%; gap: 12px; }
+
+#transfer-distance-ai-panel fieldset { display: grid; gap: 12px; min-width: 0; padding: 0; border: 0; }
+#transfer-distance-ai-panel fieldset > button { justify-self: start; }
+.distance-ai-preview { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; justify-items: start; }
+.distance-ai-confirm { display: flex; align-items: baseline; gap: 8px; }
+.distance-ai-table { max-width: 100%; max-height: 360px; overflow: auto; }
+.distance-ai-table th { text-align: left; }
+.distance-ai-table :is(th, td) { padding: 6px; white-space: nowrap; border-bottom: 1px solid var(--line); }
+
+.species-import-panel fieldset { display: grid; gap: 12px; min-width: 0; padding: 0; border: 0; }
+.species-import-panel :is(ul, [role=status]) { overflow-wrap: anywhere; }
+
+.transfer-summary-table { border-collapse: collapse; width: 100%; }
+.transfer-summary-table :is(th, td) { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); }
+
+.transfer-handoffs { display: grid; width: 100%; gap: 12px; }
+.transfer-handoffs .overview-card { padding: 14px; }
+
+#overview-map {
+  height: 400px;
+  margin-top: 12px;
+  background: var(--page);
+  isolation: isolate;
+}
+
+.overview-map-marker {
+  border-radius: 50%;
+  border: 2px solid white;
+  background: #2164ce;
+}

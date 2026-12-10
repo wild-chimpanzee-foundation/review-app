@@ -48,9 +48,7 @@ def test_transcode_forces_browser_compatible_pixel_format(
     assert not list((tmp_path / "transcoded_cache").glob("*.part.mp4"))
 
 
-def test_transcode_discards_output_that_fails_validation(
-    provider_with_project, monkeypatch, tmp_path
-):
+def test_transcode_discards_output_that_fails_validation(provider_with_project, monkeypatch):
     dp, project, _ = provider_with_project
     with dp.engine.connect() as connection:
         video_id = connection.execute(
@@ -66,7 +64,6 @@ def test_transcode_discards_output_that_fails_validation(
         "review_app.backend.provider.video.find_video_tool", lambda tool: "/fake/ffmpeg"
     )
     monkeypatch.setattr("review_app.backend.provider.video.subprocess.run", fake_run)
-    monkeypatch.setattr("review_app.app.config.get_user_data_dir", lambda: tmp_path)
     monkeypatch.setattr(
         "review_app.backend.provider.video.validate_transcoded_video",
         lambda path: SimpleNamespace(valid=False, error="incompatible output"),
@@ -77,7 +74,7 @@ def test_transcode_discards_output_that_fails_validation(
     assert result.success is False
     assert result.error == "incompatible output"
     assert result.new_path is None
-    assert not list((tmp_path / "transcoded_cache").iterdir())
+    assert not list((dp.db_dir / "transcoded_cache").iterdir())
 
 
 def test_transcode_preserves_existing_cache_when_tools_are_unavailable(

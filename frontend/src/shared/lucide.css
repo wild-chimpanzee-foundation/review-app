@@ -1,0 +1,13 @@
+[data-lucide] {
+  --icon-size: 15px;
+  display: inline-block;
+  flex: 0 0 auto;
+  inline-size: var(--icon-size);
+  block-size: var(--icon-size);
+  vertical-align: -.2em;
+  color: inherit;
+  pointer-events: none;
+}
+
+.icon [data-lucide] { --icon-size: 17px; }
+#behaviors [data-lucide] { float: right; }

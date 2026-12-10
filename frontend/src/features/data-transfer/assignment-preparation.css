@@ -1,0 +1,17 @@
+.assignment-preparation-dialog { width: min(900px, calc(100vw - 32px)); max-height: 88vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 22px; color: var(--text); background: var(--card); }
+.assignment-preparation-dialog::backdrop { background: #10192399; }
+.assignment-preparation-dialog h2 { margin: 0 0 12px; }
+.assignment-preparation-dialog > div { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+.assignment-preparation-dialog select, .assignment-preparation-dialog input { min-height: 40px; padding: 6px 9px; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 5px; }
+.assignment-preparation-dialog .assignment-preparation-list { display: grid; flex-basis: 100%; gap: 8px; max-height: 48vh; overflow: auto; }
+.assignment-preparation-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 5px; }
+.assignment-preparation-row select { margin-left: auto; }
+.assignment-preparation-dialog [role="status"] { white-space: pre-wrap; }
+.assignment-preparation-dialog fieldset { display: flex; flex-wrap: wrap; gap: 8px; border: 1px solid var(--line); border-radius: 5px; }
+.assignment-distance-rows { display: grid; flex-basis: 100%; gap: 8px; }
+.assignment-distance-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 5px; }
+.assignment-distance-row strong { flex-basis: 100%; }
+.assignment-distance-row p { flex-basis: 100%; margin: 0; }
+.assignment-distance-row label { display: flex; align-items: center; gap: 6px; }
+.assignment-preparation-review { border: 1px solid var(--line); border-radius: 5px; padding: 12px; margin-block: 12px; }
+.assignment-preparation-review h3 { margin-top: 0; }

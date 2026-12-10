@@ -12,10 +12,8 @@ from sqlalchemy.orm import Session
 
 from review_app.backend.annotation_package import deployments, distance, species
 from review_app.backend.annotation_package.archive import (
-    DISTANCE_SETTINGS_VERSION,
-    FOLDER_REVIEW_VERSION,
     FORMAT,
-    VERSION,
+    SCOPED_TAGS_VERSION,
     decode_archive,
     encode_archive,
 )
@@ -63,11 +61,11 @@ def prepare(session: Session, project_id: str, request: AssignmentRequest) -> Pr
         context, work = distance.collect(session, project, videos, roots, request.target_species)
     else:
         context, work = collect(session, project, videos, roots)
-    version = 1
+    version = SCOPED_TAGS_VERSION
     deployment_context = deployments.collect(session, project_id, context, work, roots)
     if deployment_context is not None:
         context["deployments"] = deployment_context
-        version = FOLDER_REVIEW_VERSION if "folder_reviews" in deployment_context else VERSION
+        version = SCOPED_TAGS_VERSION
     if request.stage == "distance":
         target = session.query(Species).filter_by(scientific_name=request.target_species).one()
         rules = distance_species_settings(session, project_id, target.id)
@@ -75,7 +73,7 @@ def prepare(session: Session, project_id: str, request: AssignmentRequest) -> Pr
             "require_age": bool(rules.require_age),
             "require_sex": bool(rules.require_sex),
         }
-        version = DISTANCE_SETTINGS_VERSION
+        version = SCOPED_TAGS_VERSION
     assignment_id = str(uuid.uuid4())
     assignment_number = (
         session.query(HandoffAssignment).filter_by(project_id=project_id, role="origin").count()

@@ -10,10 +10,12 @@ needed to make recovery predictable as databases grow.
 
 Keep the live SQLite database on local storage. At current sizes, measure
 annotation save latency, bulk-import write contention, and recovery time to
-decide when the architecture needs to change. Revisit a client/server database
-if multiple machines need to edit the same live project or sustained write
-contention persists after reducing write transaction duration.
-[SQLite deployment guidance](https://www.sqlite.org/whentouse.html)
+decide when the architecture needs to change. In the LAN pilot, browser clients
+reach the database through the Python server that owns it. Revisit a client/server
+database if multiple backend hosts need to access the same live database or
+sustained write contention persists after reducing write transaction duration.
+[SQLite deployment guidance](https://www.sqlite.org/whentouse.html) ·
+[Shared LAN architecture](shared-lan-review.md)
 
 The app uses WAL with `synchronous=NORMAL`. A power loss or OS crash can
 roll back recent commits under this configuration. Benchmark `FULL` for
