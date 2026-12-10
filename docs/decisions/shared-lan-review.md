@@ -6,18 +6,20 @@ NiceGUI cutover remain open.
 
 ## Decision
 
-Support standalone installations that run offline and shared installations
-that serve browsers on the team's LAN. Both support core review workflows
-without internet access. Cloud hosting and access from outside the site are
-outside the current scope.
+Support local installations that run offline and team installations that serve
+browsers on the trusted LAN. Both use the same application, password-backed
+profiles, permissions, and review workflows without internet access. Their only
+runtime distinction is the server bind address: loopback for local access or
+all interfaces for LAN access. Cloud hosting and access from outside the site
+are outside the current scope.
 
 Keep the existing Python backend, FastAPI, and SQLite. Use one Python server
 and one SQLite database for each installation. FastAPI serves the review API,
 footage, and a compiled plain TypeScript frontend from the same address.
 Browser code owns playback, seeking, keyboard shortcuts, and overlays. Python
 owns review rules, permissions, and persistence. Revisit the backend if the
-Windows installer trial or shared LAN pilot exposes a concrete requirement
-the current stack cannot meet.
+Windows installer trial or LAN pilot exposes a concrete requirement the current
+stack cannot meet.
 
 The shared project removes the main reason for assignment handoff on the LAN.
 Coordinators allocate work, annotators save it directly to the project, and the
@@ -43,7 +45,7 @@ before switching users. [Database and recovery](database-and-recovery.md)
 | Plain TypeScript, built with Vite and pnpm | The video and overlay interactions already use browser APIs. The prototype can validate how well explicit page state scales before adding a UI framework. |
 | FastAPI and the existing Python backend | Reuse the transactions, annotation rules, SQLite migrations, and FFmpeg integration. Moving the backend to PocketBase or another language would require migrating data and porting those rules. |
 | SQLite in WAL mode on the server’s local disk | The pilot serves 5–10 annotators. Measure write contention before changing databases. Footage can live on server storage or a LAN share. |
-| Default browser for standalone | A PyInstaller launcher can start the same server on loopback and open the bundled UI. This avoids shipping a separate desktop shell. |
+| Default browser for local installations | A PyInstaller launcher can start the same server bound to loopback and open the bundled UI. The command-line server can bind to loopback or all interfaces; neither bind choice changes account or authorization behavior. |
 
 ## Implemented on the refactor branch
 
@@ -83,55 +85,70 @@ validation. [Run instructions](../../README.md#distance-review-browser-prototype
    import scheduling first. Revisit Postgres if ordinary saves still contend.
    [Database and recovery](database-and-recovery.md)
 
-### User accounts and passwords
+### Unified profiles, permissions, and launch modes (planned)
 
-Use the same account identity and sign-in model in standalone and shared mode.
-Each account has a stable internal identity and login username, and new review
-work is attributed to that identity. Existing annotation author IDs remain
-unchanged and can be mapped as legacy aliases to the account that owns that
-work. This preserves historical attribution while letting the account carry
-the person's current identity.
+**Decision:** remove the application-level distinction between standalone and
+shared mode. Both launches use the same password-backed profiles, sessions,
+roles, project grants, authorization checks, review behavior, database, and
+recovery rules. The only deployment choice is the network bind address: loopback
+(`127.0.0.1`) or all interfaces (`0.0.0.0`). Binding to all interfaces exposes
+the same authenticated app to the LAN; it must not grant additional access or
+change what a profile can do. Browser auto-open is a launcher convenience, not
+an authorization mode.
 
-Anyone can register with a display name and password. Generate the username
-from the display name and make it unique automatically. New shared accounts
-start with no project grants, so an admin must grant access before the account
-can review project data. Shared passwords require at least four characters.
-Admins can set a new password directly for another account; do not issue
-one-time setup or reset codes.
+All profiles require a password in both launch configurations. Store passwords
+with scrypt, keep revocable server-side sessions in SQLite, and use the same
+password validation, session expiry, throttling, and sign-out behavior. The
+browser cookie contains only a random session token and uses `HttpOnly` and
+`SameSite`; set `Secure` whenever HTTPS is enabled. Password changes and
+account disable revoke active sessions. Do not retain a passwordless local
+profile path or a special `local` role.
 
-Standalone accounts use the same registration and session model, except their
-password is optional. They are local to the loopback installation and can
-access its projects. Their first-run display-name field starts blank. This
-provides attribution, not proof of identity.
+Use the same `admin` and `annotator` roles everywhere. The first admin is
+created through a browser setup screen served on loopback. When launching with
+a non-loopback bind address and no admin exists, complete that setup step on
+loopback before starting the LAN listener; never expose an unclaimed bootstrap
+screen to the LAN. Do not ship a default password. Generate usernames
+uniquely from display names. After bootstrap, registered annotators have no
+project access until an admin grants it. Admins manage profiles, projects,
+imports, and allocations and can access every project. Annotators can access
+only granted projects. Enforce grants on every API operation, including
+catalog, review, footage, and imports; hiding a project in the UI is not an
+access check. Registration and sign-in may use HTTP on a trusted LAN;
+deployments can also use HTTPS.
 
-- Bootstrap the first admin on the server during setup; do not ship a default
-  password. The bootstrap flow asks for a display name and password and derives
-  its username the same way as other accounts. An admin assigns roles, grants
-  projects, changes another account's password, and maps legacy annotator IDs
-  to accounts. One account may own multiple legacy IDs; a legacy ID cannot be
-  mapped to multiple accounts.
-- Store passwords with scrypt. Standalone accounts may omit a password.
-- Start with `admin` and `annotator` roles. Admins manage accounts, projects,
-  imports, and allocations, and can review every project. Annotators can review
-  only projects explicitly granted to their account. Enforce project access on
-  every API operation, including catalog, review, and footage requests; hiding
-  a project in the UI is not an access check.
-- Disable accounts instead of deleting identities that have saved work.
-  Disabling sign-in immediately revokes active sessions and prevents new
-  sign-ins. Keep legacy author IDs and their mappings.
-- Use revocable, server-side sessions in SQLite. The browser cookie contains
-  only a random session token and uses `HttpOnly` and `SameSite`; set `Secure`
-  whenever HTTPS is enabled. Expire sessions after a bounded lifetime and
-  revoke them on sign-out, admin password change, or account disable.
-- Registration and sign-in work over HTTP on the trusted team LAN.
-  Deployments can also use HTTPS.
-- Standalone launch remains loopback-only. It uses the same account sign-in
-  model without requiring passwords and allows multiple local accounts. It
-  does not expose shared-mode project grants or require shared credentials.
+Loopback users follow these same rules: they sign in with a password, an admin
+manages the installation, and annotators need explicit project grants. Loopback
+is a network exposure choice, not a bypass for authentication or authorization.
+The packaged desktop launcher and the command-line server must enter the same
+application and account lifecycle, differing only in their bind address and
+whether the launcher opens a browser.
 
-Sessions expire after 12 hours, shared passwords require at least four
-characters, and sign-in is throttled after repeated failures.
-Legacy author IDs are never rewritten during mapping.
+The passwordless local profiles in existing test workspaces are disposable and
+are not a supported migration case. Do not add a password-conversion or
+passwordless-compatibility flow for them; recreate test profiles as needed.
+Keep historical annotation author IDs intact where retained data is used, but
+do not treat a historical author ID as a sign-in profile or grant it access.
+
+**Implementation plan:**
+
+1. Replace the `shared`-mode branches in authentication, authorization, routers,
+   and frontend role handling with the single account/grant policy above. Remove
+   the `local` role and passwordless authentication/provisioning paths.
+2. Add first-admin bootstrap to the browser account flow. Gate bootstrap on the
+   absence of an admin and a loopback client connection. For a LAN launch,
+   start the bootstrap UI on loopback first and bind the requested LAN address
+   only after the initial admin exists.
+3. Reduce launch configuration to an explicit bind host (loopback by default,
+   all interfaces when requested); make the desktop launcher use the same
+   profile, project-grant, and recovery behavior.
+4. Update tests and user documentation to cover both bind addresses with the
+   same role/grant expectations. Verify that remote clients cannot bootstrap,
+   unauthenticated clients cannot access project data, and an ungranted
+   annotator remains denied even when the app is bound to loopback.
+
+Sessions expire after 12 hours, and sign-in is throttled after repeated
+failures. Legacy author IDs are never rewritten.
 
 ## Retire NiceGUI after the workflow cutover
 
