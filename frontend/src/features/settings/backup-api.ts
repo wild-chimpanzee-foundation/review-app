@@ -1,4 +1,4 @@
-import { downloadFile, request } from "../../shared/http";
+import { downloadFile, request, uploadFile } from "../../shared/http";
 
 /** A backup entry returned by /api/settings/backups. */
 export type BackupInfo = {
@@ -31,7 +31,5 @@ export function restoreBackup(name: string, headers?: Record<string, string>): P
 }
 
 export function restoreBackupFile(file: File, headers?: Record<string, string>): Promise<{ ok: boolean }> {
-  const data = new FormData();
-  data.append("file", file);
-  return request("/api/settings/restore-upload", { method: "POST", headers, body: data });
+  return uploadFile("/api/settings/restore-upload", file, { headers });
 }

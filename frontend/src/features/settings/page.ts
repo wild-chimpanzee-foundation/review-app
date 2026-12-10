@@ -118,7 +118,7 @@ const translations: Record<string, string> = {
   "Missing video records removed.": "Enregistrements vidéo manquants supprimés.",
   "Species selection saved.": "Sélection des espèces enregistrée.", "Custom species added.": "Espèce personnalisée ajoutée.",
   "Distance species saved.": "Espèces Distance enregistrées.", "Distance requirements saved.": "Exigences Distance enregistrées.",
-  "Thresholds saved.": "Seuils enregistrés.", "Backup downloaded.": "Sauvegarde téléchargée.", "Choose a CSV file first.": "Choisissez d'abord un fichier CSV.",
+  "Thresholds saved.": "Seuils enregistrés.", "Choose a CSV file first.": "Choisissez d'abord un fichier CSV.",
   "Remove {label}": "Retirer {label}", "You cannot delete your own profile": "Vous ne pouvez pas supprimer votre propre profil",
   "Package video sync progress": "Progression de la synchronisation du paquet",
   "Zoom": "Zoom", "Annotations": "Annotations",
@@ -567,9 +567,9 @@ export function setupSettingsPage(selectedProject: () => string) {
     byId<HTMLButtonElement>("collection-import").onclick = async () => {
       const file = byId<HTMLInputElement>("collection-file").files?.[0];
       if (!file) return showToast("Choose a CSV file first.", { type: "warning" });
-      await act(async () => importSpeciesCollection(
+      await act(() => importSpeciesCollection(
         byId<HTMLInputElement>("collection-name").value,
-        await file.text(),
+        file,
       ), result => t("Imported {count} species.", { count: result.species_count }));
     };
     byId<HTMLButtonElement>("settings-sync").onclick = async () => {
@@ -725,8 +725,7 @@ export function setupSettingsPage(selectedProject: () => string) {
       }
     };
     byId<HTMLButtonElement>("download-backup").onclick = () => {
-      void downloadBackup().then(() => showToast("Backup downloaded.", { type: "success" }))
-        .catch(showErrorToast);
+      void downloadBackup().catch(showErrorToast);
     };
     byId<HTMLButtonElement>("restore-backup").onclick = () => {
       byId<HTMLDialogElement>("restore-backup-dialog").showModal();

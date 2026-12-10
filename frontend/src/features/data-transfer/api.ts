@@ -1,4 +1,4 @@
-import { downloadFile, request } from "../../shared/http";
+import { downloadBlob, downloadFile, request, uploadFile } from "../../shared/http";
 
 export type ResultsExportFormat = "manual" | "ai";
 export type CollectionImportResult = { name: string; species_count: number };
@@ -65,31 +65,28 @@ export function downloadAssignmentPackage(projectId: string, assignmentId: strin
   return downloadFile(`/api/overview/${encodeURIComponent(projectId)}/assignments/${encodeURIComponent(assignmentId)}/package`, { signal });
 }
 
-export function downloadResultsExport(projectId: string, format: ResultsExportFormat, signal?: AbortSignal): Promise<void> {
+export function downloadResultsExport(projectId: string, format: ResultsExportFormat): void {
+  window.location.assign(resultsExportUrl(projectId, format));
+}
+
+export function resultsExportUrl(projectId: string, format: ResultsExportFormat): string {
   const project = encodeURIComponent(projectId);
-  return downloadFile(`/api/overview/${project}/export?format=${format}`, { signal });
+  return `/api/overview/${project}/export?format=${format}`;
 }
 
 export function downloadAssignmentReturn(projectId: string): Promise<void> {
   return downloadFile(`/api/overview/${encodeURIComponent(projectId)}/assignment-return`);
 }
 
-export function importSpeciesCollection(name: string, csv: string): Promise<CollectionImportResult> {
-  return request("/api/settings/collections/import", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, csv }),
+export function importSpeciesCollection(name: string, file: File): Promise<CollectionImportResult> {
+  return uploadFile("/api/settings/collections/import", file, {
+    fields: { name }, textField: "csv",
   });
 }
 
 export function downloadSpeciesCollectionTemplate(): void {
   const template = "scientific_name;english_name;french_name;group_en;group_fr;IUCN\n";
-  const url = URL.createObjectURL(new Blob([template], { type: "text/csv" }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = "collection_template.csv";
-  anchor.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(new Blob([template], { type: "text/csv" }), "collection_template.csv");
 }
 
 type DistanceExportTask = {
@@ -130,20 +127,13 @@ export function downloadDistanceExport(projectId: string, taskIds: string[], sig
 }
 
 export function previewAssignmentReturn(projectId: string, file: File, policy: "keep_existing" | "use_imported", signal: AbortSignal) {
-  const body = new FormData();
-  body.set("file", file);
-  body.set("policy", policy);
-  return request<Record<string, unknown>>(`/api/overview/${encodeURIComponent(projectId)}/assignments/return/preview`, {
-    method: "POST", body, signal,
+  return uploadFile<Record<string, unknown>>(`${assignmentBase(projectId)}/return/preview`, file, {
+    fields: { policy }, signal,
   });
 }
 
 export function acceptAssignmentReturn(projectId: string, file: File, policy: "keep_existing" | "use_imported", previewToken: string, signal: AbortSignal) {
-  const body = new FormData();
-  body.set("file", file);
-  body.set("policy", policy);
-  body.set("preview_token", previewToken);
-  return request<Record<string, unknown>>(`/api/overview/${encodeURIComponent(projectId)}/assignments/return/accept`, {
-    method: "POST", body, signal,
+  return uploadFile<Record<string, unknown>>(`${assignmentBase(projectId)}/return/accept`, file, {
+    fields: { policy, preview_token: previewToken }, signal,
   });
 }

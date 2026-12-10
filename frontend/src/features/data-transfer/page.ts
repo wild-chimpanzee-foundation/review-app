@@ -6,7 +6,7 @@ import { setupMetadataImport } from "./metadata-import";
 import {
   distanceExportSpecies, downloadDistanceExport, downloadResultsExport, getAssignmentSummary,
   downloadAssignmentPackage, previewAssignmentReturn, acceptAssignmentReturn,
-  previewDistanceExport, type ResultsExportFormat,
+  previewDistanceExport, resultsExportUrl,
 } from "./api";
 import { field, showDialog, text } from "../../shared/dialog";
 import { getLanguage, t, translateDom } from "../../shared/i18n";
@@ -27,7 +27,7 @@ export function showResultsExport(projectId: string) {
     field("Results", format),
   ], "Download", async () => {
     const exportFormat = format.value === "ai" ? "ai" : "manual";
-    await downloadResultsExport(projectId, exportFormat);
+    downloadResultsExport(projectId, exportFormat);
     return true;
   });
 }
@@ -62,6 +62,15 @@ export function setupDataTransfer(onAreaChange: (area: string) => void, openColl
   const end = control<HTMLInputElement>("end");
   const preview = control<HTMLButtonElement>("preview");
   const download = control<HTMLButtonElement>("download");
+  const csvDownload = control<HTMLAnchorElement>("download-csv");
+  csvDownload.addEventListener("click", () => {
+    console.info("[download] CSV link clicked", {
+      href: csvDownload.href,
+      projectId,
+      format: dataset.value === "ai" ? "ai" : "manual",
+      userActivation: navigator.userActivation?.isActive ?? "unavailable",
+    });
+  });
   const scope = control("scope");
   const status = control("status");
   const assignments = control("assignments");
@@ -137,6 +146,9 @@ export function setupDataTransfer(onAreaChange: (area: string) => void, openColl
     control("csv-help").hidden = distance;
     download.textContent = t(distance ? "Download TSV" : "Download CSV");
     download.dataset.i18n = distance ? "Download TSV" : "Download CSV";
+    download.hidden = !distance;
+    csvDownload.hidden = distance;
+    csvDownload.href = resultsExportUrl(projectId, dataset.value === "ai" ? "ai" : "manual");
     if (distance && area.value === "results" && projectId) void loadSpecies();
   }
 
@@ -324,20 +336,17 @@ export function setupDataTransfer(onAreaChange: (area: string) => void, openColl
   download.onclick = async () => {
     downloadRequest = new AbortController();
     const { signal } = downloadRequest;
-    const distance = dataset.value === "distance";
     download.disabled = true;
     const dismiss = showToast("Preparing download…", { duration: 0, signal });
     try {
-      if (distance) await downloadDistanceExport(projectId, [...selection], signal);
-      else await downloadResultsExport(projectId, dataset.value as ResultsExportFormat, signal);
-      if (!signal.aborted) showToast("Download ready.", { type: "success" });
+      await downloadDistanceExport(projectId, [...selection], signal);
     } catch (error) {
       if (!signal.aborted) showErrorToast(error);
     } finally {
       dismiss();
       if (!signal.aborted) {
         downloadRequest = undefined;
-        download.disabled = distance && !selection.size;
+        download.disabled = !selection.size;
       }
     }
   };

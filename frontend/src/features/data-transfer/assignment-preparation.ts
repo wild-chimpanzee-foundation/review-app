@@ -213,8 +213,11 @@ export function openAssignmentPreparation(projectId: string, onPrepared: () => v
       reviewButton.hidden = true;
       if (!retryRequests.length) retryRequests = undefined;
     };
-    downloadPrepared.onclick = async () => {
-      await downloadPreparedPackages(projectId, preparedIds, lifetime.signal);
+    downloadPrepared.onclick = () => {
+      const { signal } = lifetime;
+      void downloadPreparedPackages(projectId, preparedIds, signal).catch(error => {
+        if (!signal.aborted) showErrorToast(error);
+      });
     };
   }
 }

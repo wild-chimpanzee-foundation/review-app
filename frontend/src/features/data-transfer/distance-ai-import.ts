@@ -1,5 +1,5 @@
 import { showToast, showErrorToast } from "../../shared/toast";
-import { request } from "../../shared/http";
+import { request, uploadFile, type UploadFields } from "../../shared/http";
 import { field, text } from "../../shared/dialog";
 import { t } from "../../shared/i18n";
 
@@ -133,10 +133,9 @@ export function setupDistanceAiImport(panel: HTMLElement) {
     view.disabled = !saved.value;
   }
 
-  function send<T>(action: string, signal: AbortSignal, form = new FormData()) {
+  function send<T>(action: string, signal: AbortSignal, fields?: UploadFields) {
     if (!file) throw new Error(t("Choose AI Distance ZIP"));
-    form.set("file", file);
-    return request<T>(`${url()}/${action}`, { method: "POST", body: form, signal });
+    return uploadFile<T>(`${url()}/${action}`, file, { fields, signal });
   }
 
   async function refreshPreview(signal: AbortSignal, action = "preview") {
@@ -222,16 +221,16 @@ export function setupDistanceAiImport(panel: HTMLElement) {
     }
     updateImportButton();
     apply.onclick = () => {
-      const form = new FormData();
-      if (prepare?.checked) form.set("prepare_species", "true");
-      if (replace?.checked) for (const id of preview.replace_video_ids) form.append("replace_video_ids", id);
+      const fields: UploadFields = {};
+      if (prepare?.checked) fields.prepare_species = "true";
+      if (replace?.checked) fields.replace_video_ids = preview.replace_video_ids;
       if (overwrite?.checked && preview.reference_overwrite_token) {
-        form.set("reference_overwrite_token", preview.reference_overwrite_token);
+        fields.reference_overwrite_token = preview.reference_overwrite_token;
       }
       void run(async signal => {
         let result: { import_id: string };
         try {
-          result = await send("apply", signal, form);
+          result = await send("apply", signal, fields);
         } catch (error) {
           if (!signal.aborted) {
             previewArea.replaceChildren();

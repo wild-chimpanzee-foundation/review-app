@@ -1,4 +1,4 @@
-import { downloadFile, request } from "../../shared/http";
+import { downloadFile, uploadFile } from "../../shared/http";
 
 export type ModelImportPreview = {
   total_rows: number;
@@ -33,20 +33,18 @@ export type ModelImportOptions = {
   filename_match?: boolean;
 };
 
-function uploadData(
+function uploadFields(
   projectId: string,
-  file: File,
   mappings: Record<string, string>,
   options: ModelImportOptions,
-): FormData {
-  const data = new FormData();
-  data.append("project_id", projectId);
-  data.append("species_mappings", JSON.stringify(mappings));
-  data.append("path_column", options.path_column ?? "");
-  data.append("annotation_mappings", JSON.stringify(options.annotation_mappings ?? []));
-  data.append("filename_match", String(options.filename_match ?? false));
-  data.append("file", file);
-  return data;
+) {
+  return {
+    project_id: projectId,
+    species_mappings: JSON.stringify(mappings),
+    path_column: options.path_column ?? "",
+    annotation_mappings: JSON.stringify(options.annotation_mappings ?? []),
+    filename_match: String(options.filename_match ?? false),
+  };
 }
 
 export function downloadModelImportTemplate(projectId: string): Promise<void> {
@@ -59,9 +57,8 @@ export function previewModelImport(
   mappings: Record<string, string> = {},
   options: ModelImportOptions = {},
 ): Promise<ModelImportPreview> {
-  return request("/api/model-import/preview", {
-    method: "POST",
-    body: uploadData(projectId, file, mappings, options),
+  return uploadFile("/api/model-import/preview", file, {
+    fields: uploadFields(projectId, mappings, options),
   });
 }
 
@@ -71,8 +68,7 @@ export function importModelAnnotations(
   mappings: Record<string, string> = {},
   options: ModelImportOptions = {},
 ): Promise<{ imported: number; invalid_rows: number }> {
-  return request("/api/model-import", {
-    method: "POST",
-    body: uploadData(projectId, file, mappings, options),
+  return uploadFile("/api/model-import", file, {
+    fields: uploadFields(projectId, mappings, options),
   });
 }

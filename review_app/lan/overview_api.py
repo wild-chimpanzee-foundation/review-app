@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +21,8 @@ from review_app.lan.access import AccessPolicy
 from review_app.lan.accounts import register_account, username_for_identity
 from review_app.lan.json_values import json_value
 from review_app.lan.thumbnails import deployment_thumbnail_url, video_thumbnail
+
+logger = logging.getLogger(__name__)
 
 
 class DistanceExportSelection(BaseModel):
@@ -117,6 +120,13 @@ def build_overview_router(
         project_name = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._-") or "project"
         timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         filename = f"{'ai_annotations' if format == 'ai' else 'annotations'}_{project_name}_{timestamp}.csv"
+        logger.info(
+            "CSV export ready project_id=%s format=%s filename=%s bytes=%d",
+            project_id,
+            format,
+            filename,
+            len(csv.encode("utf-8")),
+        )
         return Response(
             content=csv,
             media_type="text/csv; charset=utf-8",

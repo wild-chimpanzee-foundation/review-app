@@ -7,6 +7,7 @@ import type { Anchor, Frame, Individual, Reference, Task, TaskSummary, Visibilit
 import { field, showDialog, text } from "../../shared/dialog";
 import { element, control, options, type Named } from "../../shared/dom";
 import { ReviewPlayer } from "../../shared/media/review-player";
+import { bindReviewLayout } from "../../shared/review-layout";
 import { DistanceTracks } from "./tracks";
 import { openReferenceEditor } from "./reference-editor";
 import { getLanguage, localizedName, t } from "../../shared/i18n";
@@ -58,10 +59,10 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
   }
 
   const page = element("layout");
+  const layout = bindReviewLayout(page);
   const species = element<HTMLSelectElement>("species");
   const camera = element<HTMLSelectElement>("camera");
   const statusFilter = element<HTMLSelectElement>("review-status");
-  const tasks = element<HTMLSelectElement>("task");
   const position = element<HTMLInputElement>("task-position");
   const carries = element<HTMLInputElement>("carries");
   const infant = element<HTMLSelectElement>("infant");
@@ -234,10 +235,8 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
       && (!camera.value || row.camera === camera.value)
       && (!statusFilter.value || row.status === statusFilter.value),
     );
-    options(tasks, queue.map(row => ({ id: row.id, name: row.name })));
     const count = [species.value, camera.value, statusFilter.value].filter(Boolean).length;
-    element("filter-count").textContent = String(count);
-    element("filter-count").hidden = !count;
+    layout.setFilterCount(count);
   }
 
   async function changeTask(id: string, remembered?: WorkPosition) {
@@ -291,7 +290,6 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
     originalChoice = null;
     behaviorIds = [];
     setEmpty(projectId ? "Loading Distance tasks…" : "No projects are available in this database copy.");
-    options(tasks, []);
     options(species, [], { id: "", name: t("Target species") });
     options(camera, [], { id: "", name: t("Camera") });
     element("tracks-panel").hidden = true;
@@ -474,15 +472,14 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
 
   function renderNavigation() {
     const index = queueIndex();
-    if (index >= 0) tasks.value = queue[index].id;
     position.max = String(Math.max(queue.length - 1, 0));
     position.value = String(Math.max(index, 0));
     element("task-camera").textContent = task?.camera ?? "";
+    element("task-title").textContent = task?.name ?? "";
     element("queue-count").textContent = index >= 0 ? `${index + 1} / ${queue.length}` : "";
     control("previous-task").disabled = busy || index <= 0;
     control("next-task").disabled = busy || index < 0 || index + 1 >= queue.length;
     position.disabled = busy || queue.length < 2;
-    tasks.disabled = busy || !queue.length;
   }
 
   function renderInfants(saved?: string) {
@@ -805,7 +802,6 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
       !!task.task.completion_outcome || task.individuals.some(row => row.review_status !== "completed");
     control("task-absence").disabled = busy || !task || !!task.task.completion_outcome ||
       task.individuals.some(row => row.labeled_at !== null || !row.import_id);
-    control("reload").disabled = busy || !task;
     control("convert-animal").disabled = control("convert-reference").disabled = busy;
     for (const step of element("frame-steps").querySelectorAll<HTMLButtonElement>("button")) {
       step.disabled = busy || !currentReference();
@@ -1613,22 +1609,6 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
   bindConversion("convert-animal", player, () => task?.task.video_id);
   bindConversion("convert-reference", referencePlayer, () => referenceId ?? undefined);
 
-  function toggle(id: string, target: string, className?: string) {
-    const button = control(id);
-    const expanded = button.getAttribute("aria-expanded") === "true";
-    button.setAttribute("aria-expanded", String(!expanded));
-    if (className) element("layout").classList.toggle(className, expanded);
-    else element(target).hidden = expanded;
-  }
-
-  control("toggle-filters").onclick = () => toggle("toggle-filters", "filters", "filters-hidden");
-  control("toggle-details").onclick = () => toggle("toggle-details", "details", "details-compact");
-  control("toggle-queue").onclick = () => toggle("toggle-queue", "queue");
-  control("focus").onclick = () => {
-    const header = element("app-header");
-    header.hidden = !header.hidden;
-    control("focus").setAttribute("aria-pressed", String(header.hidden));
-  };
   control("previous-task").onclick = () => moveTask(-1);
   control("next-task").onclick = () => moveTask(1);
   control("previous-sample").onclick = () => moveSample(-1);
@@ -1671,14 +1651,6 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
       showToast(edit.kind === "retire-reference" ? "Reference frame removed." : "Reference frame position updated.", { type: "success" });
     });
   };
-  control("reload").onclick = () => {
-    if (!task || !leaveAnchor()) return;
-    const selection = readPosition();
-    void perform(async () => {
-      setTask(await read<Task>(taskUrl(task!.id)), selection);
-      showToast("Task and references refreshed.", { type: "success" });
-    });
-  };
   const stepFrames = [-50, -20, -5, -1, 1, 5, 20, 50];
   element("frame-steps").append(...stepFrames.map(step => button(step > 0 ? `+${step}` : String(step),
     () => referencePlayer.step(step))));
@@ -1699,7 +1671,6 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
       });
     };
   }
-  tasks.onchange = () => navigateTask(tasks.value);
   position.onchange = () => navigateTask(queue[Number(position.value)]?.id ?? "");
   carries.onchange = () => renderInfants();
   document.addEventListener("keydown", event => {
@@ -1780,8 +1751,7 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
     dismissAnchorHint?.();
     player.setSource(null);
     referencePlayer.setSource(null);
-    element("app-header").hidden = false;
-    control("focus").setAttribute("aria-pressed", "false");
+    layout.exitFocus();
   }
 
   return { open, close, canLeave: leaveAnchor };

@@ -1,4 +1,4 @@
-import { request } from "../../shared/http";
+import { request, uploadFile } from "../../shared/http";
 
 type PackageInfoBase = {
   package_id: string;
@@ -68,9 +68,7 @@ function sendPackageRoots<T>(path: string, payload: PackageOpenPayload) {
 }
 
 export function inspectProjectPackage(file: File): Promise<PackageInfo> {
-  const data = new FormData();
-  data.append("file", file);
-  return request("/api/projects/package/inspect", { method: "POST", body: data });
+  return uploadFile("/api/projects/package/inspect", file);
 }
 
 export function previewAssignmentPackage(payload: PackageRoots): Promise<{ missing_roots: string[] }> {

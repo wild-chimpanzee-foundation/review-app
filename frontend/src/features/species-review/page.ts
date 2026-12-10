@@ -1,6 +1,7 @@
 import { showToast, showErrorToast } from "../../shared/toast";
 import { request } from "../../shared/http";
 import { icon } from "../../shared/lucide";
+import { bindReviewLayout } from "../../shared/review-layout";
 import { setupSpeciesPlayer } from "./player";
 import { localizedName, registerTranslations, t, translateDom } from "../../shared/i18n";
 import "./page.css";
@@ -268,6 +269,7 @@ function probabilityColor(probability: number) {
 
 export function setupSpeciesReview(onAddressChange: (video?: string, deployment?: string) => void) {
   const page = byId("species-review-page");
+  const layout = bindReviewLayout(page);
   const { player, play, handleKey } = setupSpeciesPlayer(byId("species-player"));
   const { video } = player;
   const select = (name: string) => byId<HTMLSelectElement>(`species-${name}`);
@@ -276,7 +278,6 @@ export function setupSpeciesReview(onAddressChange: (video?: string, deployment?
   const form = byId<HTMLFormElement>("species-filter-form");
   const bookmark = control("review-later");
   const sortDirection = control("sort-direction");
-  const indexInput = check("queue-position");
   const queueSlider = check("queue-slider");
   const sidebar = byId("species-manual-review");
   const infoDialog = byId<HTMLDialogElement>("species-info");
@@ -298,7 +299,6 @@ export function setupSpeciesReview(onAddressChange: (video?: string, deployment?
   let conversionUrl: string | undefined;
   let mediaVersion = 0;
   const attemptedConversions = new Set<string>();
-  let focusLayout: { filters: boolean; navigation: boolean } | undefined;
 
   function startLoading() {
     dismissLoading?.();
@@ -578,21 +578,18 @@ function videoTagPicker(
       selected_multiple_annotators: check("multiple-annotators").checked,
       assigned_to_me: check("assigned").checked,
       web_safe_only: check("web-safe").checked,
-      selected_sort: select("sort").value,
-      selected_sort_direction: sort,
     };
   }
 
   function renderQueue() {
     const length = queue.length;
     byId("species-queue").hidden = !length;
-    indexInput.max = String(length);
-    indexInput.value = currentIndex < 0 ? "" : String(currentIndex + 1);
-    indexInput.disabled = !length || saving;
     queueSlider.max = String(Math.max(length - 1, 1));
     queueSlider.value = String(Math.max(currentIndex, 0));
     queueSlider.disabled = length < 2 || saving;
-    byId("species-queue-total").textContent = `/ ${length.toLocaleString()}`;
+    byId("species-queue-position").textContent = currentIndex < 0
+      ? ""
+      : `${(currentIndex + 1).toLocaleString()} / ${length.toLocaleString()}`;
     control("previous").disabled = currentIndex <= 0 || saving;
     control("next").disabled = currentIndex < 0 || currentIndex >= length - 1 || saving;
   }
@@ -706,7 +703,7 @@ function videoTagPicker(
         updateSpeciesOptions();
         updateInat();
       };
-      fields.append(addGroupClear(group, field("Group", group)), speciesField, inat);
+      fields.append(addGroupClear(group, field("Group", group)), inat,speciesField);
 
       const countControls = el("div", "species-annotation-counts");
       const count = el("select");
@@ -940,9 +937,16 @@ function videoTagPicker(
   async function applyFilters(preferredId?: string, version?: number) {
     if (!projectId || !catalog || saving) return;
     version ??= ++revision;
+    const filters = queueFilters();
+    layout.setFilterCount(Object.values(filters).filter(value =>
+      Array.isArray(value) ? value.length > 0 : Boolean(value) && value !== "All",
+    ).length);
     const dismiss = startLoading();
     try {
-      const response = await post<{ items: { id: string }[] }>("/api/species-review/queue", { project_id: projectId, filters: queueFilters() });
+      const response = await post<{ items: { id: string }[] }>("/api/species-review/queue", {
+        project_id: projectId,
+        filters: { ...filters, selected_sort: select("sort").value, selected_sort_direction: sort },
+      });
       if (revision !== version || page.hidden) return;
       queue = response.items;
       const position = preferredId ? queue.findIndex(row => row.id === preferredId) : -1;
@@ -1089,34 +1093,12 @@ function videoTagPicker(
     void applyFilters();
   };
 
-  function setLayout(filters: boolean, navigation: boolean) {
-    byId("species-filters").hidden = !filters;
-    page.classList.toggle("filters-hidden", !filters);
-    page.classList.toggle("navigation-hidden", !navigation);
-    control("toggle-filters").setAttribute("aria-pressed", String(filters));
-    control("toggle-navigation").setAttribute("aria-pressed", String(navigation));
-  }
-  control("toggle-filters").onclick = () => setLayout(byId("species-filters").hidden, !page.classList.contains("navigation-hidden"));
-  control("toggle-navigation").onclick = () => setLayout(!byId("species-filters").hidden, page.classList.contains("navigation-hidden"));
-  control("focus").onclick = () => {
-    if (focusLayout) {
-      if (document.fullscreenElement === document.documentElement) void document.exitFullscreen().catch(() => undefined);
-      setLayout(focusLayout.filters, focusLayout.navigation);
-      focusLayout = undefined;
-    } else {
-      if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => undefined);
-      focusLayout = { filters: !byId("species-filters").hidden, navigation: !page.classList.contains("navigation-hidden") };
-      setLayout(false, false);
-    }
-    control("focus").setAttribute("aria-pressed", String(Boolean(focusLayout)));
-    byId("species-focus-label").textContent = t(focusLayout ? "Exit Focus" : "Focus");
-  };
   for (const info of page.querySelectorAll<HTMLButtonElement>("[data-species-info]")) {
     info.onclick = () => {
       const queueInfo = info.dataset.speciesInfo === "queue";
       const heading = queueInfo ? "What is the Species Queue?" : "Flag for review later";
       const description = queueInfo
-        ? "The queue is the list of videos that match your current filters. Use the slider or enter a video number to jump to a clip."
+        ? "The queue lists videos that match your current filters. Use the slider to jump to a clip, or use the arrow buttons or P and N to move one clip at a time."
         : "Flag a clip to find it again using the review later filter.";
       infoDialog.querySelector("h2")!.dataset.i18n = heading;
       infoDialog.querySelector("h2")!.textContent = t(heading);
@@ -1128,12 +1110,6 @@ function videoTagPicker(
 
   control("previous").onclick = () => navigate(currentIndex - 1);
   control("next").onclick = () => navigate(currentIndex + 1);
-  indexInput.onchange = () => {
-    const index = Math.max(0, Math.min(queue.length - 1, indexInput.valueAsNumber - 1));
-    if (Number.isInteger(index)) navigate(index);
-    else renderQueue();
-  };
-  indexInput.onkeydown = event => { if (event.key === "Enter") indexInput.blur(); };
   queueSlider.onchange = () => navigate(queueSlider.valueAsNumber);
   control("add-annotation").onclick = () => addAnnotation();
   control("mark-blank").onclick = () => {
@@ -1193,7 +1169,7 @@ function videoTagPicker(
     dismissConversion?.();
     page.hidden = true;
     player.setSource(null);
-    if (document.fullscreenElement === document.documentElement) void document.exitFullscreen().catch(() => undefined);
+    layout.exitFocus();
   }
 
   document.addEventListener("keydown", event => {

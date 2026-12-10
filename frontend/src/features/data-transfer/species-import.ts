@@ -1,5 +1,5 @@
 import { showToast, showErrorToast } from "../../shared/toast";
-import { request } from "../../shared/http";
+import { uploadFile } from "../../shared/http";
 import { field, text } from "../../shared/dialog";
 import { getLanguage, t } from "../../shared/i18n";
 import { enhanceMultiSelect } from "../../shared/multi-select";
@@ -178,12 +178,8 @@ export function setupSpeciesImport(panel: HTMLElement) {
 
   async function send<T>(action: string, signal: AbortSignal): Promise<T> {
     if (!file) throw new Error(t("Choose annotations CSV"));
-    const body = new FormData();
-    body.set("file", file);
-    body.set("options", JSON.stringify(options()));
-    body.set("lang", getLanguage());
-    return request(`/api/species-import/${encodeURIComponent(projectId)}/${action}`, {
-      method: "POST", body, signal,
+    return uploadFile(`/api/species-import/${encodeURIComponent(projectId)}/${action}`, file, {
+      fields: { options: JSON.stringify(options()), lang: getLanguage() }, signal,
     });
   }
 

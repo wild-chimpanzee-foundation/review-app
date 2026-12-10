@@ -78,6 +78,17 @@ still pending.
 
 ## Import / Export: assignment and footage contracts
 
+The TypeScript app routes uploads and downloads through `shared/http.ts`.
+Uploads use multipart fields or the existing JSON contract for collection CSVs.
+Manual and AI Results CSV exports use native HTTP attachments from the download
+button. Firefox and Chromium saved both files with Blob URLs disabled, and
+Chromium verified the same flow in shared mode. Other downloads and the
+browser-generated collection template use the shared Blob download helper.
+Chromium also verified the collection template download and both metadata and
+collection CSV uploads in standalone and shared mode. The
+assignment package and return API tests currently fail during archive preparation
+because the deployment snapshot omits the required `folder_reviews` field.
+
 This section records the source workflows and API contracts. The
 endpoints are project-scoped and should use the existing shared-mode
 admin gate used by assignment summaries and exports. Standalone mode keeps the
@@ -188,4 +199,5 @@ The LAN migration decision lists the cutover criteria and offline workflows:
 - [x] Allow promoting annotators to admins from the TypeScript account manager.
 - [x] Keep Settings annotator cleanup for unused standalone profiles; shared accounts are managed through the account manager and cannot be deleted from Settings.
 - [x] Give Overview, Species Review, Distance Review, and Settings stable browser paths (`/overview`, `/review`, `/distance-review`, `/settings`) and restore those pages on back/forward navigation. Frontend build passes; direct-link/browser navigation still needs a Chromium smoke check.
-- [ ] Focus mode/icons and collapsible sidebars inmpemented twice in review/distance? same for the filter screen, the annotation boxes etc.
+- [x] Share the review toolbar, sidebar layout, video queue styling, and focus controls between Species and Distance Review. Navigation toggles the queue, while Focus hides the app header and restores the previous layout on exit. Species annotation tools stay available and Distance details switch to the compact rail. Browser verification is pending. The paired screenshot runner stopped during first-run restore before reaching either review page.
+- [x] Use the slider, Previous and Next buttons, and the P/N shortcuts for video queue navigation in both browser reviews. Species shows its queue position as text, while Distance shows the current filename as text.

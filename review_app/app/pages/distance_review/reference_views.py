@@ -62,11 +62,6 @@ def render_references(context: ReferenceViewsContext) -> None:
                 "text-subtitle1 ellipsis col min-w-0"
             ).tooltip(t("distance_references"))
             ui.space()
-            ui.button(icon="refresh", on_click=context.refresh_references).props(
-                "flat round dense"
-            ).tooltip(t("distance_refresh_references")).bind_enabled_from(
-                context.busy_state, "busy", backward=lambda busy: context.has_camera and not busy
-            )
         if context.reference:
             context.render_player(context.reference, context.reference_duration, panel)
         else:

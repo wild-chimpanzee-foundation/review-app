@@ -1233,13 +1233,14 @@ def capture_states(
     if page in ("species-review", "distance-review"):
         distance = page == "distance-review"
         scope = "distance" if distance else "review"
-        ts_filters = "#toggle-filters" if distance else "#species-toggle-filters"
-        ts_attribute = "aria-expanded" if distance else "aria-pressed"
+        ts_layout = "#layout" if distance else "#species-review-page"
         for enabled in (False, True):
             set_toggle(
                 original, f'[data-testid="{scope}-toggle-filters"]', "aria-pressed", enabled
             )
-            set_toggle(rewrite, ts_filters, ts_attribute, enabled)
+            set_toggle(
+                rewrite, f'{ts_layout} [data-review-panel="filters"]', "aria-expanded", enabled
+            )
             capture("filters-restored" if enabled else "filters-hidden")
 
         if distance:
@@ -1250,7 +1251,9 @@ def capture_states(
                     "aria-pressed",
                     enabled,
                 )
-                set_toggle(rewrite, "#toggle-details", "aria-expanded", enabled)
+                set_toggle(
+                    rewrite, f'{ts_layout} [data-review-panel="details"]', "aria-expanded", enabled
+                )
                 if not enabled:
                     capture("annotations-compact")
             for label, index in (("animal", 0), ("reference", 1)):
@@ -1277,7 +1280,7 @@ def capture_states(
                 old_initial = original.execute_script(
                     "return document.querySelector('.distance-queue-header')?.innerText"
                 )
-                new_initial = rewrite.find_element(By.ID, "task").get_attribute("value")
+                new_initial = rewrite.current_url
                 old_next_task[0].click()
                 new_next_task.click()
                 WebDriverWait(original, 20).until(
@@ -1288,9 +1291,7 @@ def capture_states(
                     )
                 )
                 WebDriverWait(rewrite, 20).until(
-                    lambda browser: (
-                        browser.find_element(By.ID, "task").get_attribute("value") != new_initial
-                    )
+                    lambda browser: browser.current_url != new_initial
                 )
                 capture("next-task-selection")
                 original.find_element(
@@ -1319,9 +1320,7 @@ def capture_states(
                     )
                 )
                 WebDriverWait(rewrite, 20).until(
-                    lambda browser: (
-                        browser.find_element(By.ID, "task").get_attribute("value") == new_initial
-                    )
+                    lambda browser: browser.current_url == new_initial
                 )
 
             old_clock = original.find_elements(
@@ -1579,7 +1578,12 @@ def capture_states(
                 set_toggle(
                     original, '[data-testid="review-toggle-navigation"]', "aria-pressed", enabled
                 )
-                set_toggle(rewrite, "#species-toggle-navigation", "aria-pressed", enabled)
+                set_toggle(
+                    rewrite,
+                    f'{ts_layout} [data-review-panel="navigation"]',
+                    "aria-expanded",
+                    enabled,
+                )
                 if not enabled:
                     capture("navigation-hidden")
 
@@ -1931,9 +1935,9 @@ def capture_states(
             rewrite.find_element(By.ID, "model-import-file").send_keys(str(model_csv_path))
             rewrite.find_element(By.ID, "model-import-preview").click()
             WebDriverWait(rewrite, 30).until(
-                lambda browser: not browser.find_element(
-                    By.ID, "model-import-results"
-                ).get_attribute("hidden")
+                lambda browser: (
+                    not browser.find_element(By.ID, "model-import-results").get_attribute("hidden")
+                )
             )
             preview_summary = rewrite.find_element(By.ID, "model-import-summary").text
             if "0 valid" in preview_summary:
@@ -1954,8 +1958,10 @@ def capture_states(
                 )
             rewrite.find_element(By.ID, "model-import-submit").click()
             WebDriverWait(rewrite, 60).until(
-                lambda browser: (text := browser.find_element(By.ID, "model-import-status").text)
-                and text != "Importing model annotations…"
+                lambda browser: (
+                    (text := browser.find_element(By.ID, "model-import-status").text)
+                    and text != "Importing model annotations…"
+                )
             )
             import_status = rewrite.find_element(By.ID, "model-import-status").text
             if not import_status.startswith("Imported "):
@@ -1992,9 +1998,9 @@ def capture_states(
             )
             rewrite.find_element(By.ID, "model-import-preview").click()
             WebDriverWait(rewrite, 30).until(
-                lambda browser: not browser.find_element(
-                    By.ID, "model-import-results"
-                ).get_attribute("hidden")
+                lambda browser: (
+                    not browser.find_element(By.ID, "model-import-results").get_attribute("hidden")
+                )
             )
             wide_summary = rewrite.find_element(By.ID, "model-import-summary").text
             if "Matched 0 of" in wide_summary or "by camera and filename stem" not in wide_summary:
@@ -2015,8 +2021,10 @@ def capture_states(
                 )
             rewrite.find_element(By.ID, "model-import-submit").click()
             WebDriverWait(rewrite, 60).until(
-                lambda browser: (text := browser.find_element(By.ID, "model-import-status").text)
-                and text != "Importing model annotations…"
+                lambda browser: (
+                    (text := browser.find_element(By.ID, "model-import-status").text)
+                    and text != "Importing model annotations…"
+                )
             )
             wide_import_status = rewrite.find_element(By.ID, "model-import-status").text
             if not wide_import_status.startswith("Imported "):
@@ -2038,8 +2046,10 @@ def capture_states(
             rewrite.find_element(By.ID, "model-import-file").send_keys(str(invalid_csv_path))
             rewrite.find_element(By.ID, "model-import-preview").click()
             WebDriverWait(rewrite, 30).until(
-                lambda browser: (text := browser.find_element(By.ID, "model-import-status").text)
-                and text != "Validating model CSV…"
+                lambda browser: (
+                    (text := browser.find_element(By.ID, "model-import-status").text)
+                    and text != "Validating model CSV…"
+                )
             )
             invalid_status = rewrite.find_element(By.ID, "model-import-status").text
             if "column" not in invalid_status.lower():
@@ -2060,9 +2070,9 @@ def capture_states(
             rewrite.find_element(By.ID, "model-import-file").send_keys(str(retry_csv_path))
             rewrite.find_element(By.ID, "model-import-preview").click()
             WebDriverWait(rewrite, 30).until(
-                lambda browser: not browser.find_element(
-                    By.ID, "model-import-results"
-                ).get_attribute("hidden")
+                lambda browser: (
+                    not browser.find_element(By.ID, "model-import-results").get_attribute("hidden")
+                )
             )
             retry_mappings = rewrite.find_elements(
                 By.CSS_SELECTOR, "#model-import-unmapped select[data-original-species]"
@@ -2078,8 +2088,10 @@ def capture_states(
                 )
             rewrite.find_element(By.ID, "model-import-submit").click()
             WebDriverWait(rewrite, 60).until(
-                lambda browser: (text := browser.find_element(By.ID, "model-import-status").text)
-                and text != "Importing model annotations…"
+                lambda browser: (
+                    (text := browser.find_element(By.ID, "model-import-status").text)
+                    and text != "Importing model annotations…"
+                )
             )
             retry_status = rewrite.find_element(By.ID, "model-import-status").text
             if not retry_status.startswith("Imported "):
@@ -2110,9 +2122,9 @@ def capture_states(
             rewrite.find_element(By.ID, "model-import-file").send_keys(str(many_errors_path))
             rewrite.find_element(By.ID, "model-import-preview").click()
             WebDriverWait(rewrite, 30).until(
-                lambda browser: not browser.find_element(
-                    By.ID, "model-import-results"
-                ).get_attribute("hidden")
+                lambda browser: (
+                    not browser.find_element(By.ID, "model-import-results").get_attribute("hidden")
+                )
             )
             error_items = rewrite.find_element(By.ID, "model-import-error-list").get_attribute(
                 "textContent"
@@ -2150,9 +2162,9 @@ def capture_states(
             rewrite.find_element(By.ID, "model-import-file").send_keys(str(large_csv_path))
             rewrite.find_element(By.ID, "model-import-preview").click()
             WebDriverWait(rewrite, 90).until(
-                lambda browser: not browser.find_element(
-                    By.ID, "model-import-results"
-                ).get_attribute("hidden")
+                lambda browser: (
+                    not browser.find_element(By.ID, "model-import-results").get_attribute("hidden")
+                )
             )
             large_summary = rewrite.find_element(By.ID, "model-import-summary").text
             if "320 valid" not in large_summary:
@@ -2206,9 +2218,9 @@ def capture_states(
             rewrite.find_element(By.ID, "model-import-file").send_keys(str(validation_error_path))
             rewrite.find_element(By.ID, "model-import-preview").click()
             WebDriverWait(rewrite, 30).until(
-                lambda browser: not browser.find_element(
-                    By.ID, "model-import-results"
-                ).get_attribute("hidden")
+                lambda browser: (
+                    not browser.find_element(By.ID, "model-import-results").get_attribute("hidden")
+                )
             )
             typescript_error_summary = rewrite.find_element(By.ID, "model-import-summary").text
             typescript_error_rows = rewrite.find_element(

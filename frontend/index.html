@@ -148,7 +148,10 @@
         <div id="transfer-scope"></div>
       </div>
       <p id="transfer-status" class="hint" role="status"></p>
-      <div class="overview-actions"><button id="transfer-download" data-i18n>Download CSV</button></div>
+      <div class="overview-actions">
+        <a id="transfer-download-csv" class="download-link" data-i18n>Download CSV</a>
+        <button id="transfer-download" data-i18n hidden>Download TSV</button>
+      </div>
     </section>
   </section>
   <section id="overview-page" class="overview-page" hidden>
@@ -211,10 +214,32 @@
       <div id="overview-map" aria-labelledby="overview-map-heading" role="region"></div>
     </section>
   </section>
-  <section id="species-review-page" class="species-review-page" hidden>
-    <aside id="species-filters" class="species-review-filters" aria-label="Filters" data-i18n-aria-label="Filters">
+  <template id="review-layout-controls">
+    <button type="button" data-review-panel="filters" title="Filters" data-i18n-title="Filters">
+      <span data-lucide="panel-left" aria-hidden="true"></span>
+      <span class="review-layout-label" data-i18n>Filters</span>
+      <span class="review-filter-count" aria-hidden="true" hidden></span>
+      <span class="review-visually-hidden" data-i18n hidden></span>
+    </button>
+    <div class="review-toolbar-center">
+      <button type="button" data-review-panel="navigation" title="Navigation" data-i18n-title="Navigation">
+        <span data-lucide="panel-top" aria-hidden="true"></span>
+        <span class="review-layout-label" data-i18n>Navigation</span>
+      </button>
+      <button type="button" data-review-focus aria-pressed="false">
+        <span data-lucide="maximize" aria-hidden="true"></span>
+        <span data-i18n>Focus</span>
+      </button>
+    </div>
+    <button type="button" data-review-panel="details" title="Annotation details" data-i18n-title="Annotation details">
+      <span data-lucide="panel-right" aria-hidden="true"></span>
+      <span class="review-layout-label" data-i18n>Annotation details</span>
+    </button>
+  </template>
+  <section id="species-review-page" class="review-layout species-review-page" hidden>
+    <aside id="species-filters" class="review-sidebar review-filters" aria-label="Filters" data-i18n-aria-label="Filters">
       <h2 data-i18n>Filters</h2>
-      <form id="species-filter-form" class="card species-filter-card">
+      <form id="species-filter-form" class="card review-filter-card">
         <h3 data-i18n>General</h3>
         <input id="species-search" type="search" aria-label="Search" placeholder="Search" data-i18n-aria-label="Search" data-i18n-placeholder="Search">
         <label class="species-field"><span data-i18n>Camera</span><select id="species-camera"></select></label>
@@ -239,7 +264,7 @@
         <label class="species-review-checkbox"><input id="species-assigned" type="checkbox"> <span data-i18n>Assigned to me</span></label>
         <button id="species-reset-filters" type="button" data-i18n>Reset Filters</button>
       </form>
-      <section class="card species-filter-card">
+      <section class="card review-filter-card">
         <h3 data-i18n>Sort</h3>
         <div class="species-sort">
           <select id="species-sort" aria-label="Sort videos" data-i18n-aria-label="Sort videos">
@@ -250,35 +275,28 @@
           <button id="species-sort-direction" type="button" aria-label="Sort descending" data-i18n-aria-label="Sort descending"><span data-lucide="arrow-down" aria-hidden="true"></span></button>
         </div>
       </section>
-      <section class="card species-filter-card">
+      <section class="card review-filter-card">
         <h3 data-i18n>Playback</h3>
         <label class="species-review-checkbox"><input id="species-autoplay" type="checkbox" checked> <span data-i18n>Autoplay</span></label>
         <label class="species-review-checkbox"><input id="species-auto-convert" type="checkbox"> <span data-i18n>Auto transcode</span></label>
         <label class="species-review-checkbox"><input id="species-web-safe" type="checkbox"> <span data-i18n>Web-safe videos only</span></label>
       </section>
     </aside>
-    <main class="species-review-main">
-      <div class="species-toolbar">
-        <button id="species-toggle-filters" class="flat" aria-controls="species-filters" aria-pressed="true"><span data-lucide="panel-left" aria-hidden="true"></span> <span data-i18n>Filters</span></button>
-        <div>
-          <button id="species-toggle-navigation" class="flat" aria-controls="species-queue" aria-pressed="true"><span data-lucide="panel-top" aria-hidden="true"></span> <span data-i18n>Navigation</span></button>
-          <button id="species-focus" class="flat" aria-pressed="false"><span data-lucide="maximize" aria-hidden="true"></span> <span id="species-focus-label" data-i18n>Focus</span></button>
-        </div>
-      </div>
-      <section id="species-queue" class="species-review-queue" aria-label="Video navigation" data-i18n-aria-label="Video navigation">
-        <div class="species-queue-labels">
-          <span id="species-queue-camera"></span>
-          <div class="species-queue-title"><span id="species-video-title"></span><small id="species-queue-assigned" hidden></small></div>
-          <div class="species-queue-position">
-            <input id="species-queue-position" type="number" min="1" step="1" aria-label="Video number" data-i18n-aria-label="Video number">
-            <span id="species-queue-total">/ 0</span>
+    <main class="review-main">
+      <nav class="review-toolbar" aria-label="Review layout" data-i18n-aria-label="Review layout"></nav>
+      <section id="species-queue" class="review-queue species-review-queue" aria-label="Video navigation" data-i18n-aria-label="Video navigation">
+        <div class="review-queue-labels">
+          <span id="species-queue-camera" class="review-queue-camera"></span>
+          <div class="review-queue-title"><span id="species-video-title"></span><small id="species-queue-assigned" hidden></small></div>
+          <div class="review-queue-position">
+            <span id="species-queue-position"></span>
             <button type="button" class="flat species-info" data-species-info="queue" aria-label="About video navigation" data-i18n-aria-label="About video navigation"><span data-lucide="info" aria-hidden="true"></span></button>
           </div>
         </div>
-        <div class="species-queue-range">
-          <button id="species-previous" class="flat" aria-label="Previous video" data-i18n-aria-label="Previous video"><span data-lucide="chevron-left" aria-hidden="true"></span><kbd>P</kbd></button>
+        <div class="review-queue-range">
+          <button id="species-previous" type="button" class="flat" aria-label="Previous video" data-i18n-aria-label="Previous video"><span data-lucide="chevron-left" aria-hidden="true"></span><kbd>P</kbd></button>
           <input id="species-queue-slider" type="range" min="0" max="1" value="0" aria-label="Video in review queue" data-i18n-aria-label="Video in review queue">
-          <button id="species-next" class="flat" aria-label="Next video" data-i18n-aria-label="Next video"><kbd>N</kbd><span data-lucide="chevron-right" aria-hidden="true"></span></button>
+          <button id="species-next" type="button" class="flat" aria-label="Next video" data-i18n-aria-label="Next video"><kbd>N</kbd><span data-lucide="chevron-right" aria-hidden="true"></span></button>
         </div>
       </section>
       <p id="species-empty" data-i18n hidden>No videos match these filters.</p>
@@ -312,15 +330,15 @@
         <div id="species-video-tags"></div>
       </div>
     </main>
-    <aside class="species-review-annotations" aria-label="Annotations" data-i18n-aria-label="Annotations">
+    <aside class="review-sidebar review-details" aria-label="Annotations" data-i18n-aria-label="Annotations">
       <div id="species-ai" hidden></div>
-      <section id="species-manual-review" class="card" hidden>
-        <div class="species-annotation-heading">
+      <section id="species-manual-review" class="card review-card" hidden>
+        <div class="review-heading">
           <h2 data-i18n>Manual Review</h2>
-          <button id="species-review-later" class="flat" aria-label="Flag for review later" aria-pressed="false" title="Flag for review later" data-i18n-aria-label="Flag for review later" data-i18n-title="Flag for review later"><span class="species-bookmark" aria-hidden="true"></span></button>
-          <button type="button" class="flat species-info" data-species-info="bookmark" aria-label="About review later" data-i18n-aria-label="About review later"><span data-lucide="info" aria-hidden="true"></span></button>
+          <button id="species-review-later" class="flat review-heading-action" aria-label="Flag for review later" aria-pressed="false" title="Flag for review later" data-i18n-aria-label="Flag for review later" data-i18n-title="Flag for review later"><span data-lucide="bookmark" aria-hidden="true"></span></button>
+          <button type="button" class="flat review-heading-action" data-species-info="bookmark" aria-label="About review later" data-i18n-aria-label="About review later"><span data-lucide="info" aria-hidden="true"></span></button>
         </div>
-        <button id="species-add-annotation" class="species-add"><span data-lucide="plus" aria-hidden="true"></span> <span data-i18n>Add Species</span> <kbd>A</kbd></button>
+        <button id="species-add-annotation" class="review-add"><span data-lucide="plus" aria-hidden="true"></span> <span data-i18n>Add Species</span> <kbd>A</kbd></button>
         <div id="species-annotations" class="species-annotations"></div>
         <div class="species-save-actions">
           <button id="species-mark-blank" class="flat"><span data-lucide="list-x" aria-hidden="true"></span> <span data-i18n>Clear All</span> <kbd>C</kbd></button>
@@ -330,10 +348,10 @@
     </aside>
     <dialog id="species-info"><h2></h2><p></p><form method="dialog"><button data-i18n>Close</button></form></dialog>
   </section>
-  <div id="layout" class="layout" hidden>
-    <aside id="filters" class="filters" aria-label="Filters" data-i18n-aria-label="Filters">
+  <div id="layout" class="review-layout" hidden>
+    <aside id="filters" class="review-sidebar review-filters" aria-label="Filters" data-i18n-aria-label="Filters">
       <h2 data-i18n>Filters</h2>
-      <section class="card filter-card" aria-label="General filters" data-i18n-aria-label="General filters">
+      <section class="card review-filter-card" aria-label="General filters" data-i18n-aria-label="General filters">
         <h3 data-i18n>General</h3>
         <select id="species" aria-label="Target species" aria-required="true" required data-i18n-aria-label="Target species"><option value="" data-i18n>Target species</option></select>
         <p class="distance-filter-hint" data-i18n>To add more species to Distance Review, open Project Species &amp; Behaviors under Advanced Settings.</p>
@@ -362,27 +380,20 @@
         </dl>
       </details>
     </aside>
-    <main>
-      <nav class="workspace-toolbar" aria-label="Review layout" data-i18n-aria-label="Review layout">
-        <button id="toggle-filters" aria-controls="filters" aria-expanded="true"><span data-lucide="panel-left" aria-hidden="true"></span> <span class="toolbar-label" data-i18n>Filters</span> <span id="filter-count" hidden></span></button>
-        <div class="workspace-toolbar-navigation">
-          <button id="toggle-queue" aria-controls="queue" aria-expanded="true"><span data-lucide="panel-top" aria-hidden="true"></span> <span class="toolbar-label" data-i18n>Navigation</span></button>
-          <button id="focus" aria-pressed="false" title="Hide or restore the application header" data-i18n-title="Hide or restore the application header"><span data-lucide="maximize" aria-hidden="true"></span> <span class="toolbar-label" data-i18n>Focus</span></button>
-        </div>
-        <button id="toggle-details" aria-controls="details" aria-expanded="true"><span data-lucide="panel-right" aria-hidden="true"></span> <span class="toolbar-label" data-i18n>Annotation details</span></button>
-      </nav>
+    <main class="review-main">
+      <nav class="review-toolbar" aria-label="Review layout" data-i18n-aria-label="Review layout"></nav>
       <div id="empty" class="empty" role="status" data-i18n>Loading Distance Review…</div>
       <div id="workspace" hidden>
-        <section id="queue" class="queue" aria-label="Task navigation" data-i18n-aria-label="Task navigation">
-          <div class="queue-labels">
-            <span id="task-camera"></span>
-            <select id="task" aria-label="Video task" data-i18n-aria-label="Video task"></select>
-            <span id="queue-count"></span>
+        <section id="queue" class="review-queue" aria-label="Task navigation" data-i18n-aria-label="Task navigation">
+          <div class="review-queue-labels">
+            <span id="task-camera" class="review-queue-camera"></span>
+            <div class="review-queue-title"><span id="task-title"></span></div>
+            <span id="queue-count" class="review-queue-position"></span>
           </div>
-          <div class="queue-range">
-            <button id="previous-task" class="flat" aria-label="Previous task" data-i18n-aria-label="Previous task"><span data-lucide="chevron-left" aria-hidden="true"></span> <kbd>P</kbd></button>
-            <input id="task-position" aria-label="Task position" data-i18n-aria-label="Task position" type="range" min="0" max="0" value="0">
-            <button id="next-task" class="flat" aria-label="Next task" data-i18n-aria-label="Next task"><kbd>N</kbd> <span data-lucide="chevron-right" aria-hidden="true"></span></button>
+          <div class="review-queue-range">
+            <button id="previous-task" type="button" class="flat" aria-label="Previous task" data-i18n-aria-label="Previous task"><span data-lucide="chevron-left" aria-hidden="true"></span><kbd>P</kbd></button>
+            <input id="task-position" type="range" min="0" max="0" value="0" aria-label="Task position" data-i18n-aria-label="Task position">
+            <button id="next-task" type="button" class="flat" aria-label="Next task" data-i18n-aria-label="Next task"><kbd>N</kbd><span data-lucide="chevron-right" aria-hidden="true"></span></button>
           </div>
         </section>
         <div class="comparison">
@@ -410,7 +421,7 @@
           <section aria-labelledby="reference-heading">
             <div class="panel-heading">
               <h2 id="reference-heading" data-i18n>Deployment references</h2>
-              <div class="reference-header-actions"><button id="convert-reference" class="flat" data-i18n hidden>Convert video</button><button id="reload" class="flat icon" aria-label="Refresh reference footage" title="Reload task and references" data-i18n-aria-label="Refresh reference footage" data-i18n-title="Reload task and references"><span data-lucide="refresh-cw" aria-hidden="true"></span></button></div>
+              <div class="reference-header-actions"><button id="convert-reference" class="flat" data-i18n hidden>Convert video</button></div>
             </div>
             <div class="player" id="reference-player" tabindex="0" aria-label="Reference video player" data-i18n-aria-label="Reference video player">
               <div class="video-surface"><video id="reference" preload="metadata" playsinline muted></video>
@@ -461,15 +472,15 @@
         </div>
       </div>
     </main>
-    <aside id="details" class="details" aria-label="Annotation details" data-i18n-aria-label="Annotation details">
+    <aside id="details" class="review-sidebar review-details" data-compact-details aria-label="Annotation details" data-i18n-aria-label="Annotation details">
       <section id="manual-review" class="card review-card" hidden>
         <div class="review-heading"><h2 data-i18n>Manual Review</h2>
-          <button id="clock" class="flat icon" title="Camera clock alignment" aria-label="Align camera clock" data-i18n-title="Camera clock alignment" data-i18n-aria-label="Align camera clock"><span data-lucide="clock" aria-hidden="true"></span></button>
-          <span class="distance-review-info" data-lucide="info" role="img" aria-label="Distance review information" title="Review each individual at the scheduled frames and use the deployment reference clips to annotate distance." data-i18n-aria-label="Distance review information" data-i18n-title="Review each individual at the scheduled frames and use the deployment reference clips to annotate distance."></span>
+          <button id="clock" class="flat review-heading-action" title="Camera clock alignment" aria-label="Align camera clock" data-i18n-title="Camera clock alignment" data-i18n-aria-label="Align camera clock"><span data-lucide="clock" aria-hidden="true"></span></button>
+          <span class="distance-review-info review-heading-info" data-lucide="info" role="img" aria-label="Distance review information" title="Review each individual at the scheduled frames and use the deployment reference clips to annotate distance." data-i18n-aria-label="Distance review information" data-i18n-title="Review each individual at the scheduled frames and use the deployment reference clips to annotate distance."></span>
         </div>
         <p id="clock-status" class="hint"></p>
         <button id="verify-clock" class="clock-verify" hidden><span data-lucide="clock" aria-hidden="true"></span> <span data-i18n>Verify recording time</span> <kbd>Enter</kbd></button>
-        <button id="add-individual" class="add-individual" aria-label="Add individual" data-i18n-aria-label="Add individual"><span data-lucide="plus" aria-hidden="true"></span> <span data-i18n>Add individual</span> <kbd>A</kbd></button>
+        <button id="add-individual" class="review-add add-individual" aria-label="Add individual" data-i18n-aria-label="Add individual"><span data-lucide="plus" aria-hidden="true"></span> <span data-i18n>Add individual</span> <kbd>A</kbd></button>
         <div id="individuals" class="individuals"></div>
         <section class="species-context">
           <h3 data-i18n>Species annotations and recorded counts</h3>

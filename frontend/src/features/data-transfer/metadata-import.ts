@@ -1,5 +1,5 @@
 import { showToast, showErrorToast } from "../../shared/toast";
-import { request, downloadFile } from "../../shared/http";
+import { downloadFile, uploadFile } from "../../shared/http";
 import { field, text } from "../../shared/dialog";
 import { t } from "../../shared/i18n";
 
@@ -74,23 +74,22 @@ export function setupMetadataImport(container: HTMLElement) {
   }
 
   async function run(action: "inspect" | "preview" | "apply") {
-    if (!file || !projectId) return;
+    const selectedFile = file;
+    if (!selectedFile || !projectId) return;
     operation.abort();
     operation = new AbortController();
     const { signal } = operation;
     const url = `/api/metadata-import/${encodeURIComponent(projectId)}`;
-    const form = new FormData();
-    form.set("file", file);
-    for (const select of selects) form.set(select.name, select.value);
-    if (epsg.value) form.set("source_epsg", epsg.value);
+    const uploadFields = Object.fromEntries(selects.map(select => [select.name, select.value]));
+    if (epsg.value) uploadFields.source_epsg = epsg.value;
     const dismiss = showToast("Processing metadata…", { duration: 0, signal });
     upload.disabled = preview.disabled = apply.disabled = true;
     if (action === "apply") {
       for (const select of selects) select.disabled = true;
       epsg.disabled = true;
     }
-    const send = <T>(step: string) => request<T>(`${url}/${step}`, {
-      method: "POST", body: form, signal,
+    const send = <T>(step: string) => uploadFile<T>(`${url}/${step}`, selectedFile, {
+      fields: uploadFields, signal,
     });
     try {
       if (action === "inspect") {

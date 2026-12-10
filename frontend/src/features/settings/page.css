@@ -255,7 +255,7 @@
 #settings-page .settings-collection-heading { gap: 18px; padding-top: 24px; }
 #settings-page .settings-card h3 { margin: 0; }
 #settings-page .settings-preferences { min-height: 214px; row-gap: 22px; }
-#settings-page #project-settings { min-height: 300px; row-gap: 24px; }
+#settings-page #project-settings { row-gap: 24px; }
 
 @media (max-width: 700px) {
   #settings-page.settings-page {

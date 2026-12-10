@@ -230,6 +230,7 @@ export function startWorkspace() {
     element("primary-nav").hidden = blocked || !active;
     header.classList.toggle("access-restricted", blocked);
     control("data-transfer-open").hidden = !canManage();
+    control("settings-open").hidden = !active;
     control("project-manage").hidden = !canManage();
     control("sign-out").hidden = !identity?.id;
     updateAdminVisibility(identity?.role ?? "");
