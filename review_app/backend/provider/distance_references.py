@@ -106,8 +106,9 @@ def get_distance_video_queue(
     ]
 
 
-def distance_task_query(session, project_id):
-    ensure_tasks(session, project_id)
+def distance_task_query(session, project_id, *, ensure: bool = True):
+    if ensure:
+        ensure_tasks(session, project_id)
     return (
         session.query(Video, DistanceReviewTask)
         .join(DistanceReviewTask, DistanceReviewTask.video_id == Video.video_id)

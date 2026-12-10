@@ -37,6 +37,7 @@ from review_app.backend.provider.distance_references import (
     list_reference_frames,
 )
 from review_app.backend.provider.distance_review import get_review_state
+from review_app.backend.provider.distance_tasks import ensure_tasks
 from review_app.backend.provider.video import _probe_frame_rate
 from review_app.backend.transcoding import inspect_transcoded_cache
 from review_app.backend.utils import sqlite_values
@@ -53,11 +54,21 @@ from review_app.lan.accounts import (
     session_account,
     set_account_password,
 )
+from review_app.lan.binary_responses import binary_response, video_responses
 from review_app.lan.deployments_api import build_deployments_router
 from review_app.lan.distance_ai_import_api import build_distance_ai_import_router
+from review_app.lan.distance_schemas import (
+    CatalogResponse,
+    ConversionResult,
+    DistanceTaskDetail,
+    MediaInfo,
+    TargetSpecies,
+    TaskSummary,
+)
 from review_app.lan.edits import TaskEdit, apply_edit
 from review_app.lan.metadata_import_api import build_metadata_import_router
 from review_app.lan.model_import_api import build_model_import_router
+from review_app.lan.openapi import describe_api_middleware, detail_response
 from review_app.lan.overview_api import build_overview_router
 from review_app.lan.project_setup_api import build_project_setup_router
 from review_app.lan.settings_api import build_settings_router
@@ -67,6 +78,15 @@ from review_app.lan.species_video_export_api import build_species_video_export_r
 from review_app.lan.thumbnails import video_thumbnail
 
 SESSION_COOKIE = "review_session"
+PUBLIC_API_PATHS = frozenset(
+    {
+        "/api/auth/login",
+        "/api/auth/register",
+        "/api/auth/logout",
+        "/api/auth/mode",
+        "/api/auth/accounts",
+    }
+)
 
 
 class LoginRequest(BaseModel):
@@ -119,9 +139,9 @@ def playback_rate(path: Path) -> float | None:
     return frame_rate(path, mtime)
 
 
-def available_tasks(session, task_ids, project_id):
+def available_tasks(session, task_ids, project_id, *, ensure: bool = True):
     if task_ids is None:
-        query = distance_task_query(session, project_id)
+        query = distance_task_query(session, project_id, ensure=ensure)
     else:
         query = (
             session.query(Video, DistanceReviewTask)
@@ -165,6 +185,11 @@ def create_app(
         with provider.Session.begin() as session:
             provision_legacy_local_accounts(session)
     app = FastAPI(title="Distance Review", lifespan=lifespan)
+
+    @app.get("/health", include_in_schema=False)
+    def health():
+        return {"status": "ok"}
+
     app.add_middleware(
         TrustedHostMiddleware,
         allowed_hosts=["*"] if shared else ["127.0.0.1", "localhost"],
@@ -180,13 +205,7 @@ def create_app(
         request.state.account = None
         is_api = request.url.path.startswith("/api/")
         if is_api:
-            if request.url.path not in {
-                "/api/auth/login",
-                "/api/auth/register",
-                "/api/auth/logout",
-                "/api/auth/mode",
-                "/api/auth/accounts",
-            }:
+            if request.url.path not in PUBLIC_API_PATHS:
                 with provider.Session.begin() as session:
                     account = session_account(
                         session,
@@ -276,7 +295,13 @@ def create_app(
     def user_for_request(request: Request) -> AuthenticatedAccount:
         return request.state.account
 
-    @app.post("/api/auth/login")
+    @app.post(
+        "/api/auth/login",
+        responses={
+            401: detail_response("Username or password is incorrect."),
+            429: detail_response("Too many sign-in attempts."),
+        },
+    )
     def login(payload: LoginRequest, request: Request, response: Response):
         peer = request.client.host if request.client else "unknown"
         cutoff = time.monotonic() - 300
@@ -517,7 +542,7 @@ def create_app(
             target.disabled = False
         return {"ok": True}
 
-    @app.get("/api/catalog")
+    @app.get("/api/catalog", response_model=CatalogResponse)
     def catalog(request: Request):
         account = user_for_request(request)
         with provider.Session() as session:
@@ -575,7 +600,31 @@ def create_app(
                 ],
             }
 
-    @app.get("/api/tasks")
+    @app.post("/api/tasks/prepare")
+    def prepare_project_tasks(request: Request, project: str):
+        if task_ids is not None:
+            return {"ok": True}
+        with provider.Session.begin() as session:
+            access.require_project(session, request, project)
+            ensure_tasks(session, project)
+            video_ids = session.scalars(
+                select(DistanceReviewTask.video_id)
+                .join(Video, Video.video_id == DistanceReviewTask.video_id)
+                .where(Video.project_id == project)
+                .distinct()
+            ).all()
+            for video_id in video_ids:
+                get_distance_reference_videos(session, video_id)
+        return {"ok": True}
+
+    @app.get(
+        "/api/tasks",
+        response_model=list[TaskSummary],
+        description=(
+            "List Distance tasks. The project query parameter is required when the server "
+            "is not running with a fixed task assignment."
+        ),
+    )
     def tasks(request: Request, project: str | None = None):
         with provider.Session.begin() as session:
             if project:
@@ -584,7 +633,7 @@ def create_app(
             if task_ids is None and not project:
                 raise HTTPException(422, "Select a project")
             query = (
-                available_tasks(session, task_ids, project)
+                available_tasks(session, task_ids, project, ensure=False)
                 .join(Species, Species.id == DistanceReviewTask.species_id)
                 .add_entity(Species)
                 .order_by(Video.camera_id, Video.video_path, Species.scientific_name)
@@ -593,7 +642,7 @@ def create_app(
                 query = query.filter(Video.project_id.in_(permitted))
             return [task_summary(video, task, species) for video, task, species in query]
 
-    @app.get("/api/distance-target-species")
+    @app.get("/api/distance-target-species", response_model=list[TargetSpecies])
     def distance_target_species(request: Request, project: str, lang: str = "en"):
         with provider.Session() as session:
             access.require_project(session, request, project)
@@ -620,19 +669,31 @@ def create_app(
                 options = provider.get_distance_target_species_options(project, lang)
             return [{"id": species_id, "name": label} for species_id, label in options.items()]
 
-    @app.get("/api/tasks/{task_id}")
+    @app.post("/api/tasks/{task_id}/references/prepare")
+    def prepare_task_references(task_id: str, request: Request):
+        with provider.Session.begin() as session:
+            _, video = task_for(session, task_id, request)
+            get_distance_reference_videos(session, video.video_id)
+        return {"ok": True}
+
+    @app.get("/api/tasks/{task_id}", response_model=DistanceTaskDetail)
     def load_task(task_id: str, request: Request):
         account = user_for_request(request)
         with provider.Session.begin() as session:
             task, video = task_for(session, task_id, request)
-            # Discover reference clips in the same way as the desktop workflow. The
-            # copy gains registered clips so uncalibrated footage can be prepared here.
-            get_distance_reference_videos(session, video.video_id)
             identity = account.name
             state, path = snapshot(session, task, video, identity)
         return add_timing(state, path)
 
-    @app.post("/api/tasks/{task_id}")
+    @app.post(
+        "/api/tasks/{task_id}",
+        response_model=DistanceTaskDetail,
+        responses={
+            404: detail_response("Distance task or footage not found."),
+            409: detail_response("The task changed since this draft was loaded."),
+            415: detail_response("Send the edit as JSON."),
+        },
+    )
     def save_task(request: Request, task_id: str, edit: TaskEdit):
         account = user_for_request(request)
         identity = account.name
@@ -683,15 +744,19 @@ def create_app(
             raise HTTPException(404, "Footage is unavailable on this machine")
         return path
 
-    @app.get("/api/tasks/{task_id}/media/{media_id}")
+    @app.get(
+        "/api/tasks/{task_id}/media/{media_id}",
+        response_class=FileResponse,
+        responses=video_responses(),
+    )
     def media(task_id: str, media_id: str, request: Request):
         return FileResponse(get_path(task_id, media_id, request))
 
-    @app.get("/api/tasks/{task_id}/media/{media_id}/info")
+    @app.get("/api/tasks/{task_id}/media/{media_id}/info", response_model=MediaInfo)
     def media_info(task_id: str, media_id: str, request: Request):
         return {"fps": playback_rate(get_path(task_id, media_id, request))}
 
-    @app.post("/api/tasks/{task_id}/media/{media_id}/convert")
+    @app.post("/api/tasks/{task_id}/media/{media_id}/convert", response_model=ConversionResult)
     def convert(request: Request, task_id: str, media_id: str, _options: dict):
         if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
             raise HTTPException(415, "Send the request as JSON")
@@ -703,7 +768,11 @@ def create_app(
             raise HTTPException(422, result.error or "Video conversion failed")
         return {"fps": playback_rate(Path(result.new_path))}
 
-    @app.get("/api/tasks/{task_id}/media/{media_id}/thumbnail")
+    @app.get(
+        "/api/tasks/{task_id}/media/{media_id}/thumbnail",
+        response_class=FileResponse,
+        responses={200: binary_response("image/jpeg", "JPEG thumbnail image.")},
+    )
     def thumbnail(task_id: str, media_id: str, request: Request):
         path = get_path(task_id, media_id, request)
         return video_thumbnail(path, provider.db_dir / "distance-thumbnails")
@@ -741,4 +810,7 @@ def create_app(
         return FileResponse(Path(frontend) / "index.html")
 
     app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
+    describe_api_middleware(
+        app, session_cookie=SESSION_COOKIE, public_paths=PUBLIC_API_PATHS, shared=shared
+    )
     return app

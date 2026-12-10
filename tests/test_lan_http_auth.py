@@ -13,6 +13,9 @@ async def test_shared_auth_over_http(populated_provider, tmp_path):
     app = create_app(provider, None, None, tmp_path, shared=True)
     transport = httpx.ASGITransport(app=app, client=("192.168.10.2", 50000))
     async with httpx.AsyncClient(transport=transport, base_url="http://192.168.10.1") as client:
+        health = await client.get("/health")
+        assert health.status_code == 200
+        assert health.json() == {"status": "ok"}
         for route in ("/overview", "/settings", "/distance-review", "/distribution"):
             assert (await client.get(route)).text == "Workspace"
         assert (await client.get("/api/auth/me")).status_code == 401
@@ -38,6 +41,12 @@ async def test_shared_auth_over_http(populated_provider, tmp_path):
             )
         catalog = (await client.get("/api/catalog")).json()
         assert {project["id"] for project in catalog["projects"]} == {granted}
+        missing_project = await client.get("/api/tasks")
+        assert missing_project.status_code == 422
+        assert missing_project.json() == {"detail": "Select a project"}
+        invalid_edit = await client.post("/api/tasks/not-used", json={})
+        assert invalid_edit.status_code == 422
+        assert isinstance(invalid_edit.json()["detail"], list)
         assert (await client.get("/api/tasks", params={"project": granted})).status_code == 200
         assert (await client.get("/api/tasks", params={"project": other})).status_code == 404
         assert (

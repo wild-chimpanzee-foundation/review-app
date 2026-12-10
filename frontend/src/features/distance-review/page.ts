@@ -26,7 +26,6 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
 }) {
   document.addEventListener("pointerdown", event => {
     if (page.hidden) return;
-    if (!(event.target as Element | null)?.closest("#behavior-picker")) closeBehaviorMenu();
     if ((event.target as Element | null)?.closest(".attribute-dropdown")) return;
     document.querySelectorAll<HTMLElement>(".attribute-dropdown-menu").forEach(menu => {
       menu.hidden = true;
@@ -174,7 +173,8 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
     originalChoice = choice;
     const located = lookupFrame(referenceFrameId(choice));
     if (located) referenceId = located.reference.id;
-    behaviorIds = source?.skip_reason ? [] : source?.behavior_ids.slice() ?? [];
+    const unidentifiedId = catalog().behaviors.find(row => row.key === "unidentified")?.id;
+    behaviorIds = source?.skip_reason ? [] : (source?.behavior_ids ?? []).filter(id => id !== unidentifiedId).slice(0, 1);
     const child = task?.samples.find(row =>
       row.carried_by_individual_id === activeIndividual && row.offset_ms === source?.offset_ms,
     );
@@ -252,6 +252,7 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
       rememberPosition();
       return;
     }
+    await request(`${taskUrl(id)}/references/prepare`, { method: "POST" });
     setTask(await read<Task>(taskUrl(id)), remembered);
   }
 
@@ -300,8 +301,13 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
     busy = true;
     renderGuards();
     try {
-      const linked = selection.task ? await read<Task>(taskUrl(selection.task)) : undefined;
+      let linked = selection.task ? await read<Task>(taskUrl(selection.task)) : undefined;
       projectId = linked?.project_id ?? id;
+      await request(`/api/tasks/prepare?project=${encodeURIComponent(projectId)}`, { method: "POST" });
+      if (selection.task) {
+        await request(`${taskUrl(selection.task)}/references/prepare`, { method: "POST" });
+        linked = await read<Task>(taskUrl(selection.task));
+      }
       const remembered = readPosition();
       const [next, eligibleSpecies] = await Promise.all([
         read<TaskSummary[]>(`/api/tasks?project=${encodeURIComponent(projectId)}`),
@@ -599,68 +605,12 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
       : frame ? t("Selected reference: {distance} m", { distance: frame.distance_m })
       : choice && sample?.distance_m != null ? t("Selected saved reference: {distance} m", { distance: sample.distance_m })
       : t("Select a reference distance or visibility");
-    renderBehaviorPicker();
     control("not-visible").setAttribute("aria-pressed", String(choice?.kind === "visibility" && choice.reason === hidden));
     control("absent").setAttribute("aria-pressed", String(choice?.kind === "visibility" && choice.reason === absent));
     renderDistanceChoices();
     renderReferenceTimestamps();
     renderClipBrowser();
     renderGuards();
-  }
-
-  function closeBehaviorMenu() {
-    const menu = document.getElementById("behavior-menu");
-    const trigger = document.getElementById("behaviors");
-    if (!menu || !trigger) return;
-    menu.hidden = true;
-    trigger.setAttribute("aria-expanded", "false");
-    updateBehaviorTrigger();
-  }
-
-  function updateBehaviorTrigger() {
-    const menu = element("behavior-menu");
-    const trigger = control("behaviors");
-    const names = catalog().behaviors.filter(row => behaviorIds.includes(row.id))
-      .map(row => localizedName(row.name_en ?? row.name, row.name_fr, row.name));
-    trigger.replaceChildren(
-      document.createTextNode(names.length ? names.join(", ") : t("Sample behaviors")),
-      icon(menu.hidden ? "chevron-down" : "chevron-up"),
-    );
-    trigger.title = names.join(", ");
-    trigger.setAttribute("aria-expanded", String(!menu.hidden));
-  }
-
-  function renderBehaviorPicker() {
-    const menu = element("behavior-menu");
-    const wasOpen = !menu.hidden;
-    const list = checkList(catalog().behaviors.map(row => ({ ...row, name: localizedName(row.name_en ?? row.name, row.name_fr, row.name) })), behaviorIds);
-    list.list.classList.add("behavior-options");
-    const search = document.createElement("input");
-    search.type = "search";
-    search.className = "behavior-search";
-    search.placeholder = t("Filter behaviors");
-    search.setAttribute("aria-label", t("Filter behaviors"));
-    search.oninput = () => {
-      const query = search.value.trim().toLocaleLowerCase();
-      for (const option of list.list.querySelectorAll("label")) {
-        option.hidden = !option.textContent?.toLocaleLowerCase().includes(query);
-      }
-    };
-    list.list.addEventListener("change", () => {
-      behaviorIds = list.selected();
-      updateBehaviorTrigger();
-    });
-    menu.replaceChildren(search, list.list);
-    menu.hidden = !wasOpen;
-    updateBehaviorTrigger();
-  }
-
-  function toggleBehaviorMenu() {
-    const menu = element("behavior-menu");
-    if (control("behaviors").disabled) return;
-    menu.hidden = !menu.hidden;
-    updateBehaviorTrigger();
-    if (!menu.hidden) menu.querySelector<HTMLInputElement>("input[type=search]")?.focus();
   }
 
   function renderIndividuals() {
@@ -777,8 +727,6 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
     control("confirm-sample").disabled = busy || !!anchor || !canAnnotate || !hasSelection;
     control("apply-to-end").disabled = busy || !!anchor || !canAnnotate || !hasSelection || carrierLocked ||
       index === (task?.offsets.length ?? 0) - 1;
-    control("behaviors").disabled = busy || (!canAnnotate && !carrierLocked) ||
-      choice?.kind === "visibility";
     carries.disabled = busy || !canAnnotate || carrierLocked || currentIndividual()?.age === "Infant";
     infant.disabled = carries.disabled;
     control("not-visible").disabled = busy || carrierLocked;
@@ -1062,6 +1010,38 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
     });
   }
 
+  function checkBehaviorList(chosen: string[]) {
+    const rows = catalog().behaviors
+      .filter(row => row.key !== "unidentified")
+      .map(row => ({ ...row, name: localizedName(row.name_en ?? row.name, row.name_fr, row.name) }));
+    const reacts = new Set(["reacts_to_camera", "staring_at_camera", "inspection"]);
+    const list = document.createElement("div");
+    list.className = "check-list multi-select-list behavior-options";
+    for (const [heading, options] of [
+      ["Reacts to camera", rows.filter(row => reacts.has(row.key))],
+      ["No reaction", rows.filter(row => !reacts.has(row.key))],
+    ] as const) {
+      if (!options.length) continue;
+      const group = document.createElement("section");
+      group.className = "behavior-option-group";
+      const title = document.createElement("h3");
+      title.textContent = t(heading);
+      group.append(title, checkList(options, chosen.slice(0, 1)).list);
+      list.append(group);
+    }
+    list.addEventListener("change", event => {
+      const changed = event.target;
+      if (!(changed instanceof HTMLInputElement) || !changed.checked) return;
+      for (const input of list.querySelectorAll<HTMLInputElement>("input:checked")) {
+        if (input !== changed) input.checked = false;
+      }
+    });
+    return {
+      list,
+      selected: () => [...list.querySelectorAll<HTMLInputElement>("input:checked")].map(input => input.value),
+    };
+  }
+
   function checkList(rows: Named[], chosen: string[]) {
     const list = document.createElement("div");
     list.className = "check-list multi-select-list";
@@ -1097,7 +1077,7 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
   }
 
   function selectBehaviors(then?: () => void) {
-    const behaviors = checkList(catalog().behaviors.map(row => ({ ...row, name: localizedName(row.name_en ?? row.name, row.name_fr, row.name) })), behaviorIds);
+    const behaviors = checkBehaviorList(behaviorIds);
     behaviors.list.onkeydown = event => {
       if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
       const available = [...behaviors.list.querySelectorAll<HTMLInputElement>("input")];
@@ -1622,7 +1602,6 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
   control("absent").onclick = () => choose(visibilityChoice(absent));
   control("confirm-sample").onclick = confirmSample;
   control("apply-to-end").onclick = applyToEnd;
-  control("behaviors").onclick = toggleBehaviorMenu;
   control("add-individual").onclick = drawNew;
   control("clock").onclick = clockDialog;
   element<HTMLButtonElement>("verify-clock").onclick = clockDialog;
@@ -1747,7 +1726,6 @@ export function setupDistanceReview({ catalog, activateLinkedProject, taskChange
     page.hidden = true;
     busy = false;
     if (addIndividualPlaceholder) closeAddIndividualDialog();
-    closeBehaviorMenu();
     dismissAnchorHint?.();
     player.setSource(null);
     referencePlayer.setSource(null);

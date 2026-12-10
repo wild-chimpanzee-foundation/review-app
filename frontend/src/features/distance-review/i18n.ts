@@ -30,6 +30,8 @@ registerTranslations({
   "Selected saved reference: {distance} m": "Référence enregistrée sélectionnée : {distance} m",
   "Select a reference distance or visibility": "Sélectionnez une distance de référence ou une visibilité",
   "Sample behaviors": "Comportements observés",
+  "Reacts to camera": "Réagit à la caméra",
+  "No reaction": "Aucune réaction",
   "Filter behaviors": "Filtrer les comportements",
   "Review individual {number}": "Examiner l’individu {number}",
   "Delete individual": "Supprimer l’individu",

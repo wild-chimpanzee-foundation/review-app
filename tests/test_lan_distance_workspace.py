@@ -4,6 +4,7 @@ from datetime import datetime
 
 import httpx
 import pytest
+from review_app.backend.db.models import DistanceReviewTask, ReferenceVideo
 from review_app.lan.server import create_app
 
 
@@ -30,10 +31,38 @@ async def test_unrestricted_tasks_navigate_across_videos_and_filter_project(
         assert len({row["name"] for row in all_tasks}) >= 2
         assert (await client.get("/api/tasks", params={"project": other.id})).json() == []
         task = all_tasks[0]
+        with dp.Session() as session:
+            reference_count = session.query(ReferenceVideo).count()
         state = await client.get(f"/api/tasks/{task['id']}")
         assert state.status_code == 200
+        with dp.Session() as session:
+            assert session.query(ReferenceVideo).count() == reference_count
         assert state.json()["id"] == task["id"]
         assert state.json()["project_id"] == data["project"].id
+
+
+@pytest.mark.asyncio
+async def test_task_reads_are_read_only_and_browser_preparation_discovers_tasks(
+    distance_data, tmp_path
+):
+    data = distance_data
+    dp = data["dp"]
+    video_id = data["videos"][1]
+    with dp.Session.begin() as session:
+        session.query(DistanceReviewTask).filter_by(video_id=video_id).delete()
+    app = create_app(dp, None, "alice", tmp_path)
+    transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 50000))
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+        await client.post("/api/auth/register", json={"display_name": "Alice"})
+        listing = await client.get("/api/tasks", params={"project": data["project"].id})
+        assert listing.status_code == 200
+        before_count = len(listing.json())
+        with dp.Session() as session:
+            assert session.query(DistanceReviewTask).filter_by(video_id=video_id).count() == 0
+        prepared = await client.post("/api/tasks/prepare", params={"project": data["project"].id})
+        assert prepared.status_code == 200, prepared.text
+        listing = await client.get("/api/tasks", params={"project": data["project"].id})
+        assert len(listing.json()) == before_count + 1
 
 
 @pytest.mark.asyncio
