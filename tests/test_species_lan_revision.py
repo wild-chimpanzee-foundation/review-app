@@ -80,7 +80,9 @@ def test_metadata_toggles_do_not_refresh_stale_annotation_draft(provider_with_pr
     }
     tag_key = provider.get_all_tags()[0]["key"]
     toggle = next(route.endpoint for route in router.routes if route.path.endswith("/tags"))
-    assert "revision" not in toggle(video_id, project.id, VideoTagChange(key=tag_key), _request())
+    assert toggle(video_id, project.id, VideoTagChange(key=tag_key, present=True), _request())[
+        "tags"
+    ]
 
     with pytest.raises(HTTPException) as conflict:
         save(
@@ -142,31 +144,36 @@ def test_shared_clear_all_preserves_omitted_review_later(provider_with_project):
     assert bool(detail["review_later"])
 
 
-def test_supplied_stale_metadata_conflicts_but_malformed_token_is_safe(provider_with_project):
+def test_malformed_revision_token_is_safe(provider_with_project):
     provider, project, _directory = provider_with_project
     video_id = provider.get_video_queue({}, active_project_id=project.id)[0]
-    stale = _detail(provider, project.id, video_id)
-    router = build_species_review_router(lambda: provider, shared=True, annotator=None)
-    bookmark = next(
-        route.endpoint for route in router.routes if route.path.endswith("/review-later")
-    )
-    bookmark(video_id, project.id, ReviewLaterChange(value=True), _request())
     save = _save_endpoint(provider)
-    with pytest.raises(HTTPException) as conflict:
-        save(
-            video_id,
-            ReviewSave(
-                project_id=project.id,
-                is_blank=stale["is_blank"],
-                revision=stale["review_revision"],
-                review_later=False,
-            ),
-            _request(),
-        )
-    assert conflict.value.status_code == 409
     with pytest.raises(HTTPException) as malformed:
         save(video_id, ReviewSave(project_id=project.id, revision="☃"), _request())
     assert malformed.value.status_code == 409
+
+
+def test_repeated_tag_set_preserves_original_attribution(provider_with_project):
+    provider, project, _directory = provider_with_project
+    video_id = provider.get_video_queue({}, active_project_id=project.id)[0]
+    tag_key = provider.get_all_tags()[0]["key"]
+    assert provider.set_video_tag(video_id, tag_key, True, "first-reviewer") is True
+    with provider.engine.connect() as conn:
+        before = conn.exec_driver_sql(
+            "SELECT tagged_by, tagged_at FROM video_tags vt JOIN tags t ON t.id = vt.tag_id "
+            "WHERE vt.video_id = ? AND t.key = ?",
+            (video_id, tag_key),
+        ).one()
+    assert provider.set_video_tag(video_id, tag_key, True, "retry-reviewer") is True
+    with provider.engine.connect() as conn:
+        after = conn.exec_driver_sql(
+            "SELECT tagged_by, tagged_at FROM video_tags vt JOIN tags t ON t.id = vt.tag_id "
+            "WHERE vt.video_id = ? AND t.key = ?",
+            (video_id, tag_key),
+        ).one()
+    assert tuple(after) == tuple(before)
+    assert provider.set_video_tag(video_id, tag_key, False, "retry-reviewer") is False
+    assert provider.set_video_tag(video_id, tag_key, False, "retry-reviewer") is False
 
 
 def test_shared_save_requires_revision_but_standalone_remains_compatible(provider_with_project):

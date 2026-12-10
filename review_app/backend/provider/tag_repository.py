@@ -103,8 +103,10 @@ class TagMixin(ProviderBase):
             ).fetchall()
         return [r[0] for r in rows]
 
-    def toggle_video_tag(self, video_id: str, tag_key: str, tagged_by: str | None = None) -> bool:
-        """Toggle a tag on/off for a video. Returns True if the tag is now active."""
+    def set_video_tag(
+        self, video_id: str, tag_key: str, present: bool, tagged_by: str | None = None
+    ) -> bool:
+        """Set video tag membership to a desired state without changing existing attribution."""
         now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
         with self.engine.begin() as conn:
             tag_row = conn.execute(
@@ -117,16 +119,9 @@ class TagMixin(ProviderBase):
                 text("SELECT 1 FROM video_tags WHERE video_id = :vid AND tag_id = :tid"),
                 {"vid": video_id, "tid": tag_id},
             ).fetchone()
-            if existing:
-                conn.execute(
-                    text("DELETE FROM video_tags WHERE video_id = :vid AND tag_id = :tid"),
-                    {"vid": video_id, "tid": tag_id},
-                )
-                logger.debug("Removed tag %s from video %s", tag_key, video_id)
-                return False
-            else:
-                if not tag_row[1]:
-                    raise ValueError(f"Tag is not available for videos: {tag_key!r}")
+            if present and not tag_row[1]:
+                raise ValueError(f"Tag is not available for videos: {tag_key!r}")
+            if present and existing is None:
                 conn.execute(
                     text(
                         "INSERT INTO video_tags (video_id, tag_id, tagged_by, tagged_at) "
@@ -135,7 +130,19 @@ class TagMixin(ProviderBase):
                     {"vid": video_id, "tid": tag_id, "by": tagged_by, "at": now},
                 )
                 logger.debug("Added tag %s to video %s", tag_key, video_id)
-                return True
+            elif not present and existing is not None:
+                conn.execute(
+                    text("DELETE FROM video_tags WHERE video_id = :vid AND tag_id = :tid"),
+                    {"vid": video_id, "tid": tag_id},
+                )
+                logger.debug("Removed tag %s from video %s", tag_key, video_id)
+            return present
+
+    def toggle_video_tag(self, video_id: str, tag_key: str, tagged_by: str | None = None) -> bool:
+        """Toggle a tag for legacy desktop callers."""
+        return self.set_video_tag(
+            video_id, tag_key, tag_key not in self.get_video_tags(video_id), tagged_by
+        )
 
     def create_custom_tag(
         self,

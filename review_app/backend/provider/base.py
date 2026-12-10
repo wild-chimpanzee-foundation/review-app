@@ -140,6 +140,16 @@ class ProviderBase:
 
     def _build_species_variant_map(self) -> dict[str, str]: ...
 
+    def save_species_review(
+        self,
+        video_id: str,
+        selections: list[dict],
+        is_blank: bool | None,
+        labeled_by: str | None,
+        active_project_id: str,
+        expected_revision: str | None = None,
+    ) -> None: ...
+
     def update_manual_review(
         self,
         video_id: str,

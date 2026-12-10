@@ -26,6 +26,11 @@ from review_app.backend.utils import (
 
 logger = logging.getLogger(__name__)
 
+
+class ReviewRevisionConflict(ValueError):
+    """Raised when a shared Species annotation draft is stale."""
+
+
 # How SQLAlchemy's SQLite DATETIME type renders datetimes. Raw-SQL writes must use the
 # same format so timestamps stay comparable/sortable next to ORM-written rows.
 _SQLITE_DT_FMT = "%Y-%m-%d %H:%M:%S.%f"
@@ -441,6 +446,61 @@ class AnnotationMixin(ProviderBase):
             bool(label.review_later) if label else False,
             video_tags,
         )
+
+    def save_species_review(
+        self,
+        video_id: str,
+        selections: list[dict],
+        is_blank: bool | None,
+        labeled_by: str | None,
+        active_project_id: str,
+        expected_revision: str | None = None,
+    ) -> None:
+        """Validate an annotation draft and persist it in one write transaction."""
+        with self.engine.connect() as conn:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+            try:
+                if expected_revision is not None:
+                    try:
+                        supplied = json.loads(expected_revision)
+                        current = json.loads(self._current_review_revision(conn, video_id))
+                        valid = (
+                            isinstance(supplied, dict)
+                            and supplied.get("annotations") == current["annotations"]
+                        )
+                    except (KeyError, TypeError, ValueError, UnicodeError):
+                        valid = False
+                    if not valid:
+                        raise ReviewRevisionConflict(
+                            "This video changed since you loaded it. Your draft is still here; "
+                            "reload the video to review the latest annotations."
+                        )
+                current_review_later = conn.execute(
+                    text("SELECT review_later FROM video_labels WHERE video_id = :vid"),
+                    {"vid": video_id},
+                ).scalar_one_or_none()
+                self._apply_manual_reviews(
+                    conn,
+                    [
+                        {
+                            "video_id": video_id,
+                            "selections": [
+                                {**row, "labeled_by": labeled_by} for row in selections
+                            ],
+                            "is_blank": is_blank,
+                            "labeled_by": labeled_by,
+                        }
+                    ],
+                    active_project_id,
+                    False,
+                    {video_id: bool(current_review_later)},
+                    {},
+                    {},
+                )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
 
     def delete_model_annotations(self, project_id: str | None) -> int:
         if not project_id:

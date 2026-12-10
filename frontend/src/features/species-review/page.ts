@@ -74,6 +74,7 @@ type Catalog = {
     possible_species_values: string[];
     model_behavior_values: string[];
     annotator_values: Choice[];
+    assigned_to_values: Choice[];
     tag_values: string[];
   };
   deployments: { id: string; name: string }[];
@@ -92,6 +93,7 @@ const speciesFrench: Record<string, string> = {
   "Needs Review": "À vérifier", "No Review Needed": "Aucune vérification nécessaire",
   "Annotated": "Annoté", "Not Annotated": "Non annoté", "Species (AI)": "Espèces (IA)",
   "Species (manual)": "Espèces (manuel)", "Filter by tag": "Filtrer par étiquette", "Annotated by": "Annoté par",
+  "Assigned to": "Attribué à",
   "Clear group": "Effacer le groupe", "View on iNaturalist": "Voir sur iNaturalist",
   "Decrease count": "Diminuer le nombre", "Increase count": "Augmenter le nombre",
   "Remove blank annotation": "Supprimer l’annotation vide", "Manually marked blank": "Marqué vide manuellement",
@@ -372,7 +374,7 @@ function tagName(tag: VideoTag) {
 function videoTagPicker(
   tags: VideoTag[],
   selectedKeys: string[],
-  onToggle: (key: string) => void | Promise<void>,
+  onToggle: (key: string, present: boolean) => void | Promise<void>,
 ) {
   const orderedTags = [...tags].sort((a, b) => tagName(a).localeCompare(tagName(b)));
   const selected = new Set(selectedKeys);
@@ -450,13 +452,14 @@ function videoTagPicker(
   }
 
   async function toggle(key: string) {
-    if (selected.has(key)) selected.delete(key);
-    else selected.add(key);
+    const present = !selected.has(key);
+    if (present) selected.add(key);
+    else selected.delete(key);
     input.value = "";
     render();
     input.focus();
     openMenu();
-    await onToggle(key);
+    await onToggle(key, present);
   }
 
   input.onfocus = openMenu;
@@ -559,6 +562,8 @@ function videoTagPicker(
     setFilterPicker("species-filter-tags", "selected_tags", "Filter by tag",
       tagOptions(catalog.tags.filter(tag => catalog?.filters.tag_values.includes(tag.key))));
     updateAnnotatorFilter();
+    setFilterPicker("species-assigned-to", "selected_assigned_to", "Assigned to",
+      catalog.filters.assigned_to_values);
     check("assigned").disabled = !catalog.annotator;
     check("auto-convert").checked = localStorage.getItem("species-auto-convert") === null
       ? catalog.auto_transcode
@@ -822,7 +827,7 @@ function videoTagPicker(
     const container = byId("species-video-tags");
     let pending = false;
     const videoTags = (catalog?.tags ?? []).filter(tag => tag.video_eligible || value.video_tags.includes(tag.key));
-    container.replaceChildren(videoTagPicker(videoTags, [...value.video_tags], async key => {
+    container.replaceChildren(videoTagPicker(videoTags, [...value.video_tags], async (key, present) => {
       if (pending) return;
       pending = true;
       const menu = container.querySelector<HTMLElement>(".species-picker-menu")!;
@@ -831,7 +836,7 @@ function videoTagPicker(
       container.querySelectorAll<HTMLButtonElement>("button").forEach(control => { control.disabled = true; });
       trigger.disabled = true;
       try {
-        const result = await post<{ tags: string[] }>(videoUrl(value, "/tags"), { key });
+        const result = await post<{ tags: string[] }>(videoUrl(value, "/tags"), { key, present });
         value.video_tags = result.tags;
       } catch (error) {
         if (detail === value && !page.hidden) showErrorToast(error);
@@ -1146,6 +1151,7 @@ function videoTagPicker(
     check("multiple-annotators").checked = false;
     check("assigned").checked = false;
     check("web-safe").checked = false;
+    filterValues.selected_assigned_to = [];
     if (options.preset === "unannotated") {
       toggles.selected_annotation_status = "Not Annotated";
       toggles.selected_needs_review = "Needs Review";
