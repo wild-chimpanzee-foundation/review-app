@@ -102,6 +102,7 @@ small, .hint { color: var(--muted); font-size: 12px; }
 #annotator { padding: 4px 8px; }
 .account-language { display: grid; gap: 3px; padding: 4px 8px; font-size: 12px; color: var(--muted); }
 .account-language select { min-width: 150px; }
+.account-theme { display: flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 13px; color: var(--ink); }
 .account-menu select { color: var(--ink); background: var(--card); border-color: var(--line); padding: 6px 8px; max-width: none; }
 .project-picker-dialog { width: min(520px, calc(100vw - 28px)); max-height: min(80vh, 680px); padding: 18px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--page); box-shadow: 0 14px 50px #0004; }
 .project-picker-dialog::backdrop { background: #10182080; }

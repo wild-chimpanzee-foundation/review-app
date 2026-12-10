@@ -195,7 +195,7 @@ The LAN migration decision lists the cutover criteria and offline workflows:
 - [x] Compare the TypeScript “Sync videos” flow against the NiceGUI workflow; it now shares a TypeScript helper and progress popout across Setup and Settings and reports all four result counts. See Setup and Settings above.
 - [x] Restyle multi-select dropdowns and lists centrally, including project assignment and Distance-eligible species selection.
 - [x] Implement the TypeScript Species Review video tag picker behavior: removable chips, search, keyboard toggles, immediate save, colors, and icons.
-- [ ] Compare the TypeScript Species Review video tag picker against NiceGUI in Chromium.
+- [x] Compare the TypeScript Species Review video tag picker against NiceGUI in Chromium.
 - [x] Allow promoting annotators to admins from the TypeScript account manager.
 - [x] Keep Settings annotator cleanup for unused standalone profiles; shared accounts are managed through the account manager and cannot be deleted from Settings.
 - [x] Give Overview, Species Review, Distance Review, and Settings stable browser paths (`/overview`, `/review`, `/distance-review`, `/settings`) and restore those pages on back/forward navigation. Frontend build passes; direct-link/browser navigation still needs a Chromium smoke check.

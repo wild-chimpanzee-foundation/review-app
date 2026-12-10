@@ -7,6 +7,19 @@ languageSelect.value = getLanguage();
 languageSelect.onchange = () => setLanguage(languageSelect.value);
 document.addEventListener("review-language-change", () => { languageSelect.value = getLanguage(); });
 
+const themeSwitch = header.querySelector<HTMLInputElement>("#profile-theme")!;
+const applyTheme = (value: string) => {
+  const theme = value === "dark" ? "dark" : "light";
+  document.body.dataset.theme = theme;
+  themeSwitch.checked = theme === "dark";
+};
+applyTheme(localStorage.getItem("review-theme") || "light");
+themeSwitch.onchange = () => {
+  const theme = themeSwitch.checked ? "dark" : "light";
+  localStorage.setItem("review-theme", theme);
+  applyTheme(theme);
+};
+
 new ResizeObserver(() => {
   document.body.style.setProperty("--app-header-height", `${header.offsetHeight}px`);
 }).observe(header);
